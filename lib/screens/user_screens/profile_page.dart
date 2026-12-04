@@ -6,32 +6,188 @@ import '../../theme.dart';
 import '../../widgets.dart';
 import '../auth/login.dart';
 
+class ProfileData {
+  final String fullName;
+  final int age;
+  final int heightCm;
+  final String weightKg;
+  final String bmiVal;
+  final String bmiLabel;
+  final String goalSubtitle;
+  final int targetCal;
+  final String calibrationLabel;
+  final int proteinPct;
+  final int carbsPct;
+  final int fatsPct;
+  final int proteinTarget;
+  final int carbsTarget;
+  final int fatsTarget;
+  final String allergenTitle;
+  final String allergenSubtitle;
+  final String allergenBadge;
+  final bool hasAllergies;
+  final String scannerNote;
+  final String appleHealthStatus;
+  final bool appleHealthConnected;
+  final String scannerHudStatus;
+  final String dietaryFocus;
+  final bool mealReminders;
+
+  const ProfileData({
+    required this.fullName,
+    required this.age,
+    required this.heightCm,
+    required this.weightKg,
+    required this.bmiVal,
+    required this.bmiLabel,
+    required this.goalSubtitle,
+    required this.targetCal,
+    required this.calibrationLabel,
+    required this.proteinPct,
+    required this.carbsPct,
+    required this.fatsPct,
+    required this.proteinTarget,
+    required this.carbsTarget,
+    required this.fatsTarget,
+    required this.allergenTitle,
+    required this.allergenSubtitle,
+    required this.allergenBadge,
+    required this.hasAllergies,
+    required this.scannerNote,
+    required this.appleHealthStatus,
+    required this.appleHealthConnected,
+    required this.scannerHudStatus,
+    required this.dietaryFocus,
+    required this.mealReminders,
+  });
+
+  factory ProfileData.fromJson(Map<String, dynamic> json) {
+    return ProfileData(
+      fullName: json['fullName'] as String? ?? 'Alex Johnson',
+      age: (json['age'] as num?)?.toInt() ?? 28,
+      heightCm: (json['heightCm'] as num?)?.toInt() ?? 178,
+      weightKg: (json['weightKg'] as num?)?.toStringAsFixed(1) ?? '74.5',
+      bmiVal: (json['bmi'] as num?)?.toStringAsFixed(1) ?? '23.5',
+      bmiLabel: json['bmiLabel'] as String? ?? 'Healthy',
+      goalSubtitle:
+          json['goalSubtitle'] as String? ??
+          'Goal: Lose Weight (Gentle deficit)',
+      targetCal: (json['targetCalories'] as num?)?.toInt() ?? 1850,
+      calibrationLabel:
+          json['calibrationLabel'] as String? ?? '100% Calibrated',
+      proteinPct: (json['proteinPct'] as num?)?.toInt() ?? 30,
+      carbsPct: (json['carbsPct'] as num?)?.toInt() ?? 45,
+      fatsPct: (json['fatsPct'] as num?)?.toInt() ?? 25,
+      proteinTarget: (json['proteinTargetG'] as num?)?.toInt() ?? 139,
+      carbsTarget: (json['carbsTargetG'] as num?)?.toInt() ?? 208,
+      fatsTarget: (json['fatsTargetG'] as num?)?.toInt() ?? 51,
+      allergenTitle: json['allergenTitle'] as String? ?? 'Peanuts & Tree Nuts',
+      allergenSubtitle:
+          json['allergenSubtitle'] as String? ?? 'Strict Scan Alert Active',
+      allergenBadge: json['allergenBadge'] as String? ?? 'Lethal',
+      hasAllergies: json['hasAllergies'] as bool? ?? true,
+      scannerNote:
+          json['scannerNote'] as String? ??
+          'AI Food Scanner alerts automatically in viewfinder',
+      appleHealthStatus: json['appleHealthStatus'] as String? ?? 'Connected',
+      appleHealthConnected: json['appleHealthConnected'] as bool? ?? true,
+      scannerHudStatus: json['scannerHudStatus'] as String? ?? 'Calibrated',
+      dietaryFocus: json['dietaryFocus'] as String? ?? 'High Protein',
+      mealReminders: json['mealReminders'] as bool? ?? true,
+    );
+  }
+}
+
+abstract class ProfileRepository {
+  Future<ProfileData> getProfile();
+  Future<void> setMealReminders(bool value);
+}
+
+class MockProfileRepository implements ProfileRepository {
+  static const ProfileData initialSnapshot = ProfileData(
+    fullName: 'Alex Johnson',
+    age: 28,
+    heightCm: 178,
+    weightKg: '74.5',
+    bmiVal: '23.5',
+    bmiLabel: 'Healthy',
+    goalSubtitle: 'Goal: Lose Weight (Gentle deficit)',
+    targetCal: 1850,
+    calibrationLabel: '100% Calibrated',
+    proteinPct: 30,
+    carbsPct: 45,
+    fatsPct: 25,
+    proteinTarget: 139,
+    carbsTarget: 208,
+    fatsTarget: 51,
+    allergenTitle: 'Peanuts & Tree Nuts',
+    allergenSubtitle: 'Strict Scan Alert Active',
+    allergenBadge: 'Lethal',
+    hasAllergies: true,
+    scannerNote: 'AI Food Scanner alerts automatically in viewfinder',
+    appleHealthStatus: 'Connected',
+    appleHealthConnected: true,
+    scannerHudStatus: 'Calibrated',
+    dietaryFocus: 'High Protein',
+    mealReminders: true,
+  );
+
+  @override
+  Future<ProfileData> getProfile() async => initialSnapshot;
+
+  @override
+  Future<void> setMealReminders(bool value) async {}
+}
+
+class ApiProfileRepository implements ProfileRepository {
+  final String baseUrl;
+  final String? token;
+
+  const ApiProfileRepository({required this.baseUrl, this.token});
+
+  @override
+  Future<ProfileData> getProfile() async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> setMealReminders(bool value) async {
+    throw UnimplementedError();
+  }
+}
+
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final ProfileRepository? repository;
+
+  const ProfileScreen({super.key, this.repository});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  bool _reminders = true;
+  late final ProfileRepository _repository;
+  ProfileData _data = MockProfileRepository.initialSnapshot;
+  bool _reminders = MockProfileRepository.initialSnapshot.mealReminders;
+
+  @override
+  void initState() {
+    super.initState();
+    _repository = widget.repository ?? MockProfileRepository();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final result = await _repository.getProfile();
+    if (!mounted) return;
+    setState(() {
+      _data = result;
+      _reminders = result.mealReminders;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final user = LocalAuthService.instance.currentUser;
-    final fullName = user?.fullName ?? 'Alex Johnson';
-    final age = user?.age ?? 28;
-    final heightCm = user?.heightCm.round() ?? 178;
-    final weightKg = user?.weightKg.toStringAsFixed(1) ?? '74.5';
-    final bmiVal = user?.bmi.toStringAsFixed(1) ?? '23.5';
-    final bmiLabel = user?.bmiLabel ?? 'Healthy';
-    final targetCal = user?.targetCalories ?? 1850;
-    final proteinTarget = user?.proteinTargetG ?? 139;
-    final carbsTarget = user?.carbsTargetG ?? 208;
-    final fatsTarget = user?.fatsTargetG ?? 51;
-    final allergies = user?.allergies ?? const <String>[];
-    final hasAllergies = !(user?.noAllergies ?? true) && allergies.isNotEmpty;
-
     return SafeArea(
       bottom: false,
       child: ListView(
@@ -39,10 +195,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Profile', style: ts(22, w: FontWeight.w800)),
-              const Icon(LucideIcons.settings, color: C.sub, size: 22),
-            ],
+            children: [Text('Profile', style: ts(22, w: FontWeight.w800))],
           ),
           const SizedBox(height: 14),
           AppCard(
@@ -80,18 +233,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Text(fullName, style: ts(18, w: FontWeight.w800)),
+                Text(_data.fullName, style: ts(18, w: FontWeight.w800)),
                 const SizedBox(height: 14),
                 Row(
                   children: [
-                    _metric('Age', '$age', 'yrs'),
-                    _metric('Height', '$heightCm', 'cm'),
-                    _metric('Weight', weightKg, 'kg'),
+                    _metric('Age', '${_data.age}', 'yrs'),
+                    _metric('Height', '${_data.heightCm}', 'cm'),
+                    _metric('Weight', _data.weightKg, 'kg'),
                     _metric(
                       'BMI',
-                      bmiVal,
-                      bmiLabel,
-                      green: bmiLabel == 'Healthy',
+                      _data.bmiVal,
+                      _data.bmiLabel,
+                      green: _data.bmiLabel == 'Healthy',
                     ),
                   ],
                 ),
@@ -112,9 +265,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        'Nutrition Targets',
-                        style: ts(14, w: FontWeight.w800),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Nutrition Targets',
+                            style: ts(14, w: FontWeight.w800),
+                          ),
+                          Text(
+                            _data.goalSubtitle,
+                            style: ts(10.5, color: C.sub),
+                          ),
+                        ],
                       ),
                     ),
                     const Icon(LucideIcons.pencil, size: 18, color: C.green),
@@ -139,7 +301,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         textBaseline: TextBaseline.alphabetic,
                         children: [
                           Text(
-                            '$targetCal',
+                            '${_data.targetCal}',
                             style: ts(22, w: FontWeight.w800, color: C.green),
                           ),
                           const SizedBox(width: 4),
@@ -155,7 +317,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     Text('Macro Distribution', style: ts(11, color: C.sub)),
                     Text(
-                      '100% Calibrated',
+                      _data.calibrationLabel,
                       style: ts(11, w: FontWeight.w800, color: C.green),
                     ),
                   ],
@@ -167,9 +329,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     height: 8,
                     child: Row(
                       children: [
-                        Expanded(flex: 30, child: Container(color: C.green)),
-                        Expanded(flex: 45, child: Container(color: C.orange)),
-                        Expanded(flex: 25, child: Container(color: C.blue)),
+                        Expanded(
+                          flex: _data.proteinPct,
+                          child: Container(color: C.green),
+                        ),
+                        Expanded(
+                          flex: _data.carbsPct,
+                          child: Container(color: C.orange),
+                        ),
+                        Expanded(
+                          flex: _data.fatsPct,
+                          child: Container(color: C.blue),
+                        ),
                       ],
                     ),
                   ),
@@ -177,9 +348,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    _legend(C.green, '30% Protein', '${proteinTarget}g target'),
-                    _legend(C.orange, '45% Carbs', '${carbsTarget}g target'),
-                    _legend(C.blue, '25% Fats', '${fatsTarget}g target'),
+                    _legend(
+                      C.green,
+                      '${_data.proteinPct}% Protein',
+                      '${_data.proteinTarget}g target',
+                    ),
+                    _legend(
+                      C.orange,
+                      '${_data.carbsPct}% Carbs',
+                      '${_data.carbsTarget}g target',
+                    ),
+                    _legend(
+                      C.blue,
+                      '${_data.fatsPct}% Fats',
+                      '${_data.fatsTarget}g target',
+                    ),
                   ],
                 ),
               ],
@@ -214,10 +397,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: hasAllergies ? C.redTint : C.greenTint,
+                    color: _data.hasAllergies ? C.redTint : C.greenTint,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: hasAllergies
+                      color: _data.hasAllergies
                           ? C.red.withOpacity(.2)
                           : C.green.withOpacity(.2),
                     ),
@@ -225,10 +408,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Row(
                     children: [
                       Icon(
-                        hasAllergies
+                        _data.hasAllergies
                             ? LucideIcons.triangleAlert
                             : LucideIcons.shieldCheck,
-                        color: hasAllergies ? C.red : C.green,
+                        color: _data.hasAllergies ? C.red : C.green,
                         size: 20,
                       ),
                       const SizedBox(width: 10),
@@ -237,22 +420,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              hasAllergies
-                                  ? allergies.join(', ')
-                                  : 'No Allergies Selected',
+                              _data.allergenTitle,
                               style: ts(
                                 12,
                                 w: FontWeight.w800,
-                                color: hasAllergies ? C.red : C.green,
+                                color: _data.hasAllergies ? C.red : C.green,
                               ),
                             ),
                             Text(
-                              hasAllergies
-                                  ? 'Strict Scan Alert Active'
-                                  : 'Safe for all scanned items',
+                              _data.allergenSubtitle,
                               style: ts(
                                 10,
-                                color: hasAllergies
+                                color: _data.hasAllergies
                                     ? C.red.withOpacity(.8)
                                     : C.sub,
                               ),
@@ -261,8 +440,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       ),
                       Pill(
-                        hasAllergies ? 'Active' : 'Clear',
-                        bg: hasAllergies ? C.red : C.green,
+                        _data.allergenBadge,
+                        bg: _data.hasAllergies ? C.red : C.green,
                         fg: Colors.white,
                       ),
                     ],
@@ -279,9 +458,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        user?.doctorName != null
-                            ? 'Synced with ${user!.doctorName}'
-                            : 'AI Food Scanner alerts automatically in viewfinder',
+                        _data.scannerNote,
                         style: ts(10.5, color: C.sub),
                       ),
                     ),
@@ -325,7 +502,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                     ),
-                    const Pill('Connected', bg: C.greenTint, fg: C.green),
+                    Pill(
+                      _data.appleHealthStatus,
+                      bg: _data.appleHealthConnected ? C.greenTint : C.track,
+                      fg: _data.appleHealthConnected ? C.green : C.sub,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -354,7 +535,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                     ),
-                    Text('Calibrated', style: ts(10, color: C.sub)),
+                    Text(_data.scannerHudStatus, style: ts(10, color: C.sub)),
                   ],
                 ),
               ],
@@ -376,10 +557,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        user?.goalTitle ?? 'High Protein',
-                        style: ts(11, color: C.sub),
-                      ),
+                      Text(_data.dietaryFocus, style: ts(11, color: C.sub)),
                       const Icon(
                         LucideIcons.chevronRight,
                         size: 18,
@@ -395,7 +573,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     value: _reminders,
                     activeColor: Colors.white,
                     activeTrackColor: C.green,
-                    onChanged: (v) => setState(() => _reminders = v),
+                    onChanged: (v) async {
+                      setState(() => _reminders = v);
+                      await _repository.setMealReminders(v);
+                    },
                   ),
                 ),
                 _row(

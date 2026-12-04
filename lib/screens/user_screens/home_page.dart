@@ -28,6 +28,13 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    // TODO(backend): Replace mock seeding with a backend dashboard fetch
+    app.seedMockMealsForCurrentUser();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: app,
@@ -40,6 +47,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final fatsGoal = user?.fatsTargetG ?? 60;
 
         final eatenCal = app.totalConsumedToday;
+        final burnedCal = app.burnedCaloriesToday;
         final proteinEaten = app.totalProteinToday;
         final carbsEaten = app.totalCarbsToday;
         final fatsEaten = app.totalFatsToday;
@@ -57,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
               _buildCalorieCard(
                 eatenCal: eatenCal,
                 targetCal: targetCal,
+                burnedCal: burnedCal,
                 proteinEaten: proteinEaten,
                 proteinGoal: proteinGoal,
                 carbsEaten: carbsEaten,
@@ -165,6 +174,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildCalorieCard({
     required int eatenCal,
     required int targetCal,
+    required int burnedCal,
     required int proteinEaten,
     required int proteinGoal,
     required int carbsEaten,
@@ -236,7 +246,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       value: '$remainingCal',
                     ),
                     const SizedBox(height: 14),
-                    const _BurnedStat(),
+                    _BurnedStat(burnedKcal: burnedCal),
                   ],
                 ),
               ),
@@ -541,7 +551,9 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _BurnedStat extends StatelessWidget {
-  const _BurnedStat();
+  final int burnedKcal;
+
+  const _BurnedStat({required this.burnedKcal});
 
   @override
   Widget build(BuildContext context) {
@@ -569,7 +581,7 @@ class _BurnedStat extends StatelessWidget {
                 text: TextSpan(
                   children: [
                     TextSpan(
-                      text: '0',
+                      text: '$burnedKcal',
                       style: ts(16, w: FontWeight.w800, color: C.text),
                     ),
                     TextSpan(

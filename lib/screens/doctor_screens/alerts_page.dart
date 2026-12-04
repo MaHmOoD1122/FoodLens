@@ -6,13 +6,25 @@ import '../../theme.dart';
 import 'targets_sheet.dart';
 
 class AlertsPage extends StatefulWidget {
-  const AlertsPage({super.key});
+  final AlertsRepository? repository;
+
+  const AlertsPage({super.key, this.repository});
+
   @override
   State<AlertsPage> createState() => _AlertsPageState();
 }
 
 class _AlertsPageState extends State<AlertsPage> {
   String filter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.repository != null) {
+      app.configureAlertsRepository(widget.repository!, mock: false);
+    }
+    app.syncAlertsFromSource();
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -87,7 +99,7 @@ class _AlertsPageState extends State<AlertsPage> {
   );
 
   Widget _card(BuildContext c, AlertItem a) {
-    final p = app.patient(a.pid);
+    final p = app.alertPatient(a.pid);
     final al = a.type == 'allergy';
     final col = al ? C.red : C.amberDark;
     return AppCard(
@@ -117,7 +129,7 @@ class _AlertsPageState extends State<AlertsPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${p.name}  ${p.id}',
+                      '${p.name}  #${p.id}',
                       style: ts(13, w: FontWeight.w700),
                     ),
                     Text(

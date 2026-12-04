@@ -13,7 +13,7 @@ class ClinicianApprovalsScreen extends StatefulWidget {
 }
 
 class _ClinicianApprovalsScreenState extends State<ClinicianApprovalsScreen> {
-  int _selectedTab = 0; // 0: Pending, 1: Approved, 2: Rejected
+  int _selectedTab = 0;
 
   String get _currentStatus => switch (_selectedTab) {
     1 => 'approved',
@@ -52,7 +52,7 @@ class _ClinicianApprovalsScreenState extends State<ClinicianApprovalsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'NUTRILENS ADMIN',
+                              'FOODLENS ADMIN',
                               style: ts(
                                 11,
                                 w: FontWeight.w700,

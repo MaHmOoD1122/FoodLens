@@ -83,7 +83,7 @@ class _PlatformUsersScreenState extends State<PlatformUsersScreen> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            'NutriLens Admin',
+                            'Foodlens Admin',
                             style: ts(16, w: FontWeight.w700, color: C.brand),
                           ),
                         ],

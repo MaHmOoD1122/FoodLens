@@ -25,11 +25,11 @@ class _ShellState extends State<Shell> {
         body: SafeArea(
           child: IndexedStack(
             index: tab,
-            children: const [
-              PatientsPage(),
-              ProtocolsPage(),
-              AlertsPage(),
-              DoctorProfilePage(),
+            children: [
+              PatientsDirectoryScreen(),
+              const ProtocolsPage(),
+              const AlertsPage(),
+              const DoctorProfilePage(),
             ],
           ),
         ),
@@ -39,11 +39,8 @@ class _ShellState extends State<Shell> {
           backgroundColor: Colors.white,
           indicatorColor: C.greenLight,
           destinations: [
-            NavigationDestination(
-              icon: Badge(
-                label: Text('${app.patients.length}'),
-                child: const Icon(Icons.groups_outlined),
-              ),
+            const NavigationDestination(
+              icon: Icon(Icons.groups_outlined),
               label: 'Patients',
             ),
             const NavigationDestination(

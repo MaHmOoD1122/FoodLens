@@ -50,7 +50,6 @@ class _AdminShellState extends State<AdminShell> {
                 _NavItem(
                   icon: Icons.assignment_outlined,
                   label: 'Approvals',
-                  badgeCount: 4,
                   isSelected: _currentIndex == 0,
                   onTap: () => setState(() => _currentIndex = 0),
                 ),
@@ -84,14 +83,12 @@ class _AdminShellState extends State<AdminShell> {
 class _NavItem extends StatelessWidget {
   final IconData icon;
   final String label;
-  final int? badgeCount;
   final bool isSelected;
   final VoidCallback onTap;
 
   const _NavItem({
     required this.icon,
     required this.label,
-    this.badgeCount,
     required this.isSelected,
     required this.onTap,
   });
@@ -113,7 +110,7 @@ class _NavItem extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _buildIconWithBadge(contentColor),
+            Icon(icon, color: contentColor, size: 22),
             const SizedBox(height: 4),
             Text(
               label,
@@ -126,33 +123,6 @@ class _NavItem extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildIconWithBadge(Color iconColor) {
-    if (badgeCount == null) {
-      return Icon(icon, color: iconColor, size: 22);
-    }
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Icon(icon, color: iconColor, size: 22),
-        Positioned(
-          right: -6,
-          top: -4,
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: const BoxDecoration(
-              color: C.orangeBar,
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              '$badgeCount',
-              style: ts(9, w: FontWeight.w700, color: Colors.white, height: 1),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

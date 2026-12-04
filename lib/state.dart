@@ -6,7 +6,7 @@ import 'services/local_auth_service.dart';
 class UserMeal {
   final String id;
   final String title;
-  final String mealType; // Breakfast, Lunch, Dinner, Snack
+  final String mealType;
   final String timeLabel;
   final int grams;
   final int kcal;
@@ -191,7 +191,7 @@ class Protocol {
 class AlertItem {
   final String id;
   final String pid;
-  final String type; // 'allergy' | 'calorie'
+  final String type;
   final String title;
   final String time;
   final String? item;
@@ -221,11 +221,156 @@ class AlertItem {
   );
 }
 
+abstract class AlertsRepository {
+  Future<List<AlertItem>> fetchAlerts();
+  Future<void> resolveAlert(String alertId);
+}
+
+class MockAlertsRepository implements AlertsRepository {
+  static const List<AlertItem> initialAlerts = [
+    AlertItem(
+      id: 'alert-1',
+      pid: 'ML-3310',
+      type: 'allergy',
+      title: 'CRITICAL: SHELLFISH CONTAMINATION FLAGGED',
+      time: '1:15 PM',
+      item: 'Mixed Seafood Paella',
+      detail: 'Flag: Contains shrimp and oyster stock\nClinical note: High allergen risk; Immediate patient contact recommended before ingestion.',
+    ),
+    AlertItem(
+      id: 'alert-2',
+      pid: 'EL-2104',
+      type: 'allergy',
+      title: 'SEVERE ALLERGEN DETECTED IN SCAN',
+      time: '11:05 AM',
+      item: 'Almond Butter Toast',
+      detail: 'Flag: Contains tree nuts\nClinical note: Strict allergen exclusion active; verify meal before consumption.',
+    ),
+    AlertItem(
+      id: 'alert-3',
+      pid: 'MM-9042',
+      type: 'calorie',
+      title: 'Calorie Surplus Limit Exceeded',
+      time: 'Yesterday, 8:30 PM',
+      detail: 'Exceeded prescribed daily ceiling by +350 kcal (Total: 2,300 / 1,950 target).\nDietary trend: 3rd surplus day this week.',
+    ),
+  ];
+
+  @override
+  Future<List<AlertItem>> fetchAlerts() async => initialAlerts;
+
+  @override
+  Future<void> resolveAlert(String alertId) async {}
+}
+
+class ApiAlertsRepository implements AlertsRepository {
+  final String baseUrl;
+  final String? token;
+
+  const ApiAlertsRepository({required this.baseUrl, this.token});
+
+  @override
+  Future<List<AlertItem>> fetchAlerts() async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> resolveAlert(String alertId) async {
+    throw UnimplementedError();
+  }
+}
+
 class AppState extends ChangeNotifier {
   AppState() {
     LocalAuthService.instance.addListener(_syncWithAuth);
     _syncWithAuth();
+    seedMockMealsForCurrentUser();
+    seedMockAlertsIfNeeded();
   }
+
+  bool useMockData = true;
+  bool useMockAlerts = true;
+  AlertsRepository _alertsRepository = MockAlertsRepository();
+
+  int _mockBurnedCalories = 320;
+  double _mockDailyAverageKcal = 1742;
+  String _mockDeltaLabel = '↓ 6% vs last wk';
+  List<double> _mockWeekChart = const [
+    1320,
+    1540,
+    1980,
+    1480,
+    1560,
+    1820,
+    1240,
+  ];
+  List<double> _mockMonthChart = const [1650, 1790, 1710, 1742];
+
+  static const Map<String, Patient> _mockAlertPatients = {
+    'ML-3310': Patient(
+      id: 'ML-3310',
+      name: 'Michael Lin',
+      initials: 'ML',
+      age: 34,
+      sex: 'Male • Severe Anaphylaxis Profile',
+      plan: 'Tier 1 Risk',
+      status: 'Critical',
+      adh: 88,
+      consumed: 1820,
+      ceiling: 1950,
+      protein: 140,
+      carbs: 190,
+      fat: 55,
+      allergy: true,
+      allergyTxt: 'Shellfish, Shrimp, Oyster',
+      over: false,
+      last: 'Mixed Seafood Paella',
+      note: 'High allergen risk',
+      gate: true,
+    ),
+    'EL-2104': Patient(
+      id: 'EL-2104',
+      name: 'Elena Rostova',
+      initials: 'ER',
+      age: 29,
+      sex: 'Female • Tree Nut Allergy',
+      plan: 'Tier 1 Risk',
+      status: 'Critical',
+      adh: 91,
+      consumed: 1640,
+      ceiling: 1850,
+      protein: 125,
+      carbs: 180,
+      fat: 50,
+      allergy: true,
+      allergyTxt: 'Tree Nuts',
+      over: false,
+      last: 'Almond Butter Toast',
+      note: 'Strict allergen guard',
+      gate: true,
+    ),
+    'MM-9042': Patient(
+      id: 'MM-9042',
+      name: 'Marcus Miller',
+      initials: 'MM',
+      age: 42,
+      sex: 'Male • Glycemic Target Phase',
+      plan: 'Metabolic Drift',
+      status: 'Over ceiling',
+      adh: 74,
+      consumed: 2300,
+      ceiling: 1950,
+      protein: 145,
+      carbs: 210,
+      fat: 62,
+      allergy: false,
+      allergyTxt: 'No allergies',
+      over: true,
+      last: 'Evening Meal',
+      note: '3rd surplus day this week',
+      gate: false,
+    ),
+  };
 
   final Map<String, List<UserMeal>> _mealsByUserId = {};
   List<Patient> _patients = const [];
@@ -278,6 +423,109 @@ class AppState extends ChangeNotifier {
 
   int get totalFatsToday => currentUserMeals.fold(0, (sum, m) => sum + m.fatsG);
 
+  int get burnedCaloriesToday => useMockData ? _mockBurnedCalories : 0;
+
+  double get diaryDailyAverage =>
+      useMockData ? _mockDailyAverageKcal : totalConsumedToday.toDouble();
+
+  String get diaryDeltaLabel =>
+      useMockData ? _mockDeltaLabel : 'Current period';
+
+  List<double> diarySeries({required bool isMonth}) {
+    if (!useMockData) {
+      return isMonth
+          ? [0, 0, 0, totalConsumedToday.toDouble()]
+          : [0, 0, 0, 0, 0, 0, totalConsumedToday.toDouble()];
+    }
+    return isMonth ? _mockMonthChart : _mockWeekChart;
+  }
+
+  void seedMockMealsForCurrentUser() {
+    if (!useMockData) return;
+    final uid = LocalAuthService.instance.currentUser?.id ?? 'guest';
+    if (_mealsByUserId.containsKey(uid) && _mealsByUserId[uid]!.isNotEmpty) {
+      return;
+    }
+
+    _mealsByUserId[uid] = const [
+      UserMeal(
+        id: 'mock-1',
+        title: 'Oatmeal with berries',
+        mealType: 'Breakfast',
+        timeLabel: '8:15 AM · 280g',
+        grams: 280,
+        kcal: 340,
+        proteinG: 18,
+        carbsG: 46,
+        fatsG: 9,
+      ),
+      UserMeal(
+        id: 'mock-2',
+        title: 'Grilled Salmon Salad',
+        mealType: 'Lunch',
+        timeLabel: '12:40 PM · 320g',
+        grams: 320,
+        kcal: 420,
+        proteinG: 36,
+        carbsG: 22,
+        fatsG: 20,
+      ),
+      UserMeal(
+        id: 'mock-3',
+        title: 'Apple & almonds',
+        mealType: 'Snack',
+        timeLabel: '3:30 PM · 150g',
+        grams: 150,
+        kcal: 210,
+        proteinG: 6,
+        carbsG: 24,
+        fatsG: 10,
+      ),
+      UserMeal(
+        id: 'mock-4',
+        title: 'Chicken rice bowl',
+        mealType: 'Dinner',
+        timeLabel: '7:10 PM · 360g',
+        grams: 360,
+        kcal: 270,
+        proteinG: 24,
+        carbsG: 38,
+        fatsG: 2,
+      ),
+    ];
+  }
+
+  void configureAlertsRepository(AlertsRepository repository, {bool? mock}) {
+    _alertsRepository = repository;
+    if (mock != null) {
+      useMockAlerts = mock;
+    }
+  }
+
+  void seedMockAlertsIfNeeded() {
+    if (!useMockAlerts || _alerts.isNotEmpty) return;
+    _alerts.addAll(MockAlertsRepository.initialAlerts);
+  }
+
+  Future<void> syncAlertsFromSource() async {
+    if (useMockAlerts) {
+      seedMockAlertsIfNeeded();
+      notifyListeners();
+      return;
+    }
+    final remoteAlerts = await _alertsRepository.fetchAlerts();
+    _alerts
+      ..clear()
+      ..addAll(remoteAlerts);
+    notifyListeners();
+  }
+
+  Patient alertPatient(String id) {
+    final existing = _patients.where((p) => p.id == id);
+    if (existing.isNotEmpty) return existing.first;
+    return _mockAlertPatients[id] ?? patient(id);
+  }
+
   void logMealForCurrentUser({
     required String title,
     required int kcal,
@@ -319,6 +567,8 @@ class AppState extends ChangeNotifier {
   void _syncWithAuth() {
     LocalAuthService.instance.getPatients().then((users) {
       _patients = users.map(_mapAppUserToPatient).toList();
+      seedMockMealsForCurrentUser();
+      seedMockAlertsIfNeeded();
       notifyListeners();
     });
   }
@@ -403,6 +653,9 @@ class AppState extends ChangeNotifier {
     if (idx != -1) {
       _alerts[idx] = _alerts[idx].copyWith(resolved: true);
       notifyListeners();
+      if (!useMockAlerts) {
+        _alertsRepository.resolveAlert(alertId);
+      }
     }
   }
 
