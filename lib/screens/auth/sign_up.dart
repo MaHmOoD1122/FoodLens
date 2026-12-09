@@ -5,6 +5,7 @@ import '../../services/local_auth_service.dart';
 import '../../theme.dart';
 import '../user_screens/allergies_page.dart';
 import 'login.dart';
+import '../doctor_screens/register_page.dart';
 
 class SignUp extends StatefulWidget {
   const SignUp({super.key});
@@ -18,10 +19,9 @@ class _SignUpState extends State<SignUp> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
 
-  // حقول إضافية في حالة اختيار حساب Doctor
+  // حقول إضافية في حالة اختيار حساب Doctor (الترخيص وملفه في RegisterPage)
   final _specialtyCtrl = TextEditingController();
   final _orgCtrl = TextEditingController();
-  final _licenseCtrl = TextEditingController();
 
   String _selectedRole = 'user'; // 'user' | 'doctor'
   bool isPasswordHidden = true;
@@ -38,7 +38,6 @@ class _SignUpState extends State<SignUp> {
     _passCtrl.dispose();
     _specialtyCtrl.dispose();
     _orgCtrl.dispose();
-    _licenseCtrl.dispose();
     super.dispose();
   }
 
@@ -111,14 +110,10 @@ class _SignUpState extends State<SignUp> {
     }
 
     if (_selectedRole == 'doctor') {
-      if (_specialtyCtrl.text.trim().isEmpty ||
-          _orgCtrl.text.trim().isEmpty ||
-          _licenseCtrl.text.trim().isEmpty) {
+      if (_specialtyCtrl.text.trim().isEmpty || _orgCtrl.text.trim().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'Please enter specialty, clinic/hospital, and license number.',
-            ),
+            content: Text('Please enter specialty and clinic/hospital.'),
           ),
         );
         return;
@@ -141,22 +136,17 @@ class _SignUpState extends State<SignUp> {
       }
 
       if (_selectedRole == 'doctor') {
-        final doctorUser = await LocalAuthService.instance.registerDoctor(
-          fullName: name,
-          email: email,
-          password: pass,
-          specialty: _specialtyCtrl.text,
-          org: _orgCtrl.text,
-          licenseNumber: _licenseCtrl.text,
-        );
-        if (!mounted) return;
-        final destination = LocalAuthService.instance.resolveRoleDestination(
-          doctorUser,
-        );
-        Navigator.pushAndRemoveUntil(
+        Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => destination),
-          (_) => false,
+          MaterialPageRoute(
+            builder: (_) => RegisterPage(
+              initialName: name,
+              email: email,
+              password: pass,
+              initialSpecialty: _specialtyCtrl.text.trim(),
+              initialClinic: _orgCtrl.text.trim(),
+            ),
+          ),
         );
         return;
       }
@@ -421,13 +411,6 @@ class _SignUpState extends State<SignUp> {
                           label: "Clinic / Hospital",
                           hint: "Metropolitan Clinical Center",
                           prefixIcon: Icons.local_hospital_outlined,
-                        ),
-                        const SizedBox(height: 14),
-                        _buildInputField(
-                          controller: _licenseCtrl,
-                          label: "Medical License Number",
-                          hint: "EGY-MED-2026-104",
-                          prefixIcon: Icons.badge_outlined,
                         ),
                       ],
                       const SizedBox(height: 14),

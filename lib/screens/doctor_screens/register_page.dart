@@ -1,29 +1,63 @@
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../services/local_auth_service.dart';
 import '../../state.dart';
 import '../../theme.dart';
 import 'doctor_shell.dart';
 
 class RegisterPage extends StatefulWidget {
-  const RegisterPage({super.key});
+  final String? initialName;
+  final String? email;
+  final String? password;
+  final String? initialSpecialty;
+  final String? initialClinic;
+
+  const RegisterPage({
+    super.key,
+    this.initialName,
+    this.email,
+    this.password,
+    this.initialSpecialty,
+    this.initialClinic,
+  });
+
   @override
   State<RegisterPage> createState() => _RegisterPageState();
 }
 
 class _RegisterPageState extends State<RegisterPage> {
-  final name = TextEditingController(),
-      clinic = TextEditingController(),
-      lic = TextEditingController();
+  late final TextEditingController name;
+  late final TextEditingController clinic;
+  final lic = TextEditingController();
   String? spec, fileName;
+
   final specs = [
     'Clinical Nutrition & Dietetics',
     'Endocrinology',
     'Sports Nutrition',
     'Pediatric Nutrition',
   ];
+
   bool submitted = false;
+  bool _isSubmitting = false;
   static final licRe = RegExp(r'^[A-Z]{3}-[A-Z]{3}-\d{4}-\d{4}$');
+
+  @override
+  void initState() {
+    super.initState();
+    name = TextEditingController(text: widget.initialName ?? '');
+    clinic = TextEditingController(text: widget.initialClinic ?? '');
+    if (widget.initialSpecialty != null &&
+        widget.initialSpecialty!.trim().isNotEmpty) {
+      if (specs.contains(widget.initialSpecialty)) {
+        spec = widget.initialSpecialty;
+      } else {
+        specs.insert(0, widget.initialSpecialty!.trim());
+        spec = widget.initialSpecialty!.trim();
+      }
+    }
+  }
 
   String? get eName =>
       submitted && name.text.trim().length < 3 ? 'Enter your full name' : null;
@@ -36,15 +70,39 @@ class _RegisterPageState extends State<RegisterPage> {
   String? get eFile =>
       submitted && fileName == null ? 'Attach your license' : null;
 
-  void submit() {
+  Future<void> submit() async {
     setState(() => submitted = true);
     if ([eName, eSpec, eClinic, eLic, eFile].any((e) => e != null)) return;
-    app.register(name.text.trim());
-    snack(context, 'Application submitted ✓');
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const Shell()),
-    );
+
+    setState(() => _isSubmitting = true);
+    try {
+      app.register(name.text.trim());
+
+      final doctorUser = await LocalAuthService.instance.registerDoctor(
+        fullName: name.text.trim(),
+        email:
+            widget.email ??
+            '${name.text.trim().toLowerCase().replaceAll(' ', '.')}@foodlens.com',
+        password: widget.password ?? 'Doctor123!',
+        specialty: spec!,
+        org: clinic.text.trim(),
+        licenseNumber: lic.text.trim(),
+      );
+
+      if (!mounted) return;
+      snack(context, 'Application submitted ✓');
+
+      final destination = LocalAuthService.instance.resolveRoleDestination(
+        doctorUser,
+      );
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => destination),
+        (_) => false,
+      );
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
@@ -60,7 +118,7 @@ class _RegisterPageState extends State<RegisterPage> {
     appBar: AppBar(
       backgroundColor: Colors.white,
       title: Text(
-        'NutriLens Portal',
+        'Foodlens Portal',
         style: ts(14, w: FontWeight.w700, color: C.green),
       ),
       centerTitle: true,
@@ -175,7 +233,6 @@ class _RegisterPageState extends State<RegisterPage> {
                 )
               else
                 OutlinedButton.icon(
-                  // swap for file_picker package in production
                   onPressed: () =>
                       setState(() => fileName = 'License_Certificate.pdf'),
                   icon: const Icon(Icons.upload_file),
@@ -203,7 +260,7 @@ class _RegisterPageState extends State<RegisterPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'NutriLens Clinical Board Review',
+                'Foodlens Clinical Board Review',
                 style: ts(12, w: FontWeight.w700),
               ),
               Text(
@@ -214,7 +271,7 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
         ),
         ElevatedButton(
-          onPressed: submit,
+          onPressed: _isSubmitting ? null : submit,
           style: greenBtn(),
           child: const Text('Submit Application for Review →'),
         ),
