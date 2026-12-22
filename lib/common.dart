@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'services/api_service.dart';
+import 'services/local_auth_service.dart';
+
 const kGreen = Color(0xFF065F3A);
 const kGreen2 = Color(0xFF0A7A4B);
 const kGreenLight = Color(0xFFE6F6EC);
@@ -14,6 +17,35 @@ void snack(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..showSnackBar(
     SnackBar(content: Text(m), behavior: SnackBarBehavior.floating),
   );
+
+/// Runs a request, then shows [done] or the error message.
+/// Returns true when it worked.
+Future<bool> runAction(
+  Future<void> Function() action, {
+  required String done,
+}) async {
+  try {
+    await action();
+    LocalAuthService.instance.showMessage(done);
+    return true;
+  } catch (e) {
+    if (e is! ApiException || !e.sessionEnded) {
+      LocalAuthService.instance.showMessage(apiErrorText(e));
+    }
+    return false;
+  }
+}
+
+String initialsOf(String name) {
+  final parts = name
+      .replaceFirst(RegExp(r'^Dr\.?\s+', caseSensitive: false), '')
+      .split(RegExp(r'[\s,]+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return 'DR';
+  if (parts.length == 1) return parts[0][0].toUpperCase();
+  return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+}
 
 class Tag extends StatelessWidget {
   final String text;
@@ -139,7 +171,7 @@ class DocHeader extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
     child: Row(
       children: [
-        const Avatar('DV'),
+        Avatar(initialsOf(name)),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -153,13 +185,13 @@ class DocHeader extends StatelessWidget {
                 ),
               ),
               const Text(
-                'Clinical Dietitian • Active Portal',
+                'Clinician • Active Portal',
                 style: TextStyle(fontSize: 11, color: kGreen),
               ),
             ],
           ),
         ),
-        const Tag('DOC-8849'),
+        Tag(LocalAuthService.instance.currentUser?.clinicCode ?? 'No code'),
       ],
     ),
   );

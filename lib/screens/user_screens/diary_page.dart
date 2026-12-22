@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../load_widgets.dart';
+import '../../services/api_service.dart';
+import '../../services/local_auth_service.dart';
 import '../../state.dart';
 import '../../theme.dart';
 import '../../widgets.dart';
@@ -15,37 +18,46 @@ class DiaryScreen extends StatefulWidget {
 class _DiaryScreenState extends State<DiaryScreen> {
   int _range = 0; // 0 = Week, 1 = Month
 
-  static const List<UserMeal> _yesterdayMockMeals = [
-    UserMeal(
-      id: 'y-1',
-      title: 'Margherita pizza',
-      mealType: 'Dinner',
-      timeLabel: '7:30 PM · 260g',
-      grams: 260,
-      kcal: 690,
-      proteinG: 28,
-      carbsG: 78,
-      fatsG: 26,
-    ),
-    UserMeal(
-      id: 'y-2',
-      title: 'Chicken rice bowl',
-      mealType: 'Lunch',
-      timeLabel: '1:00 PM · 400g',
-      grams: 400,
-      kcal: 560,
-      proteinG: 42,
-      carbsG: 62,
-      fatsG: 14,
-    ),
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    // TODO(backend): Replace mock seeding with GET /api/v1/diary
-    app.seedMockMealsForCurrentUser();
+  Future<void> _confirmDelete(UserMeal meal) async {
+    final delete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete meal?'),
+        content: Text('${meal.title} will be removed from your diary.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text('Delete', style: ts(14, color: C.red)),
+          ),
+        ],
+      ),
+    );
+    if (delete != true) return;
+    try {
+      await app.deleteMeal(meal.id);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(apiErrorText(e))));
+    }
   }
+
+  Widget _mealTile(UserMeal m) => GestureDetector(
+    onLongPress: () => _confirmDelete(m),
+    child: MealTile(
+      icon: LucideIcons.utensils,
+      color: m.hasAllergyWarning ? C.red : C.green,
+      tint: m.hasAllergyWarning ? C.redTint : C.greenTint,
+      title: m.title,
+      subtitle: '${m.mealType} · ${m.timeLabel}',
+      kcal: m.kcal,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -55,11 +67,15 @@ class _DiaryScreenState extends State<DiaryScreen> {
         final meals = app.currentUserMeals;
         final totalToday = app.totalConsumedToday;
         final isMonth = _range == 1;
-        final chartValues = app.diarySeries(isMonth: isMonth);
-        final avgKcal = app.diaryDailyAverage.round();
-        final yesterdayMeals = app.useMockData
-            ? _yesterdayMockMeals
-            : const <UserMeal>[];
+        final summary = app.summary(
+          isMonth ? StatsRange.month : StatsRange.week,
+        );
+        final target =
+            LocalAuthService.instance.currentUser?.targetCalories ?? 2000;
+        final now = DateTime.now();
+        final yesterdayMeals = app.mealsOn(
+          DateTime(now.year, now.month, now.day - 1),
+        );
         final yesterdayTotal = yesterdayMeals.fold<int>(
           0,
           (sum, m) => sum + m.kcal,
@@ -67,9 +83,14 @@ class _DiaryScreenState extends State<DiaryScreen> {
 
         return SafeArea(
           bottom: false,
-          child: ListView(
+          child: RefreshIndicator(
+            onRefresh: app.refreshUserData,
+            child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
+              if (app.mealsError != null)
+                ErrorBanner(message: app.mealsError!, onRetry: app.loadMeals),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -90,7 +111,11 @@ class _DiaryScreenState extends State<DiaryScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Daily average', style: ts(11, color: C.sub)),
-                        Pill(app.diaryDeltaLabel, bg: C.greenTint, fg: C.green),
+                        Pill(
+                          summary.changeLabel(isMonth ? 'month' : 'week'),
+                          bg: C.greenTint,
+                          fg: C.green,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -98,13 +123,18 @@ class _DiaryScreenState extends State<DiaryScreen> {
                       crossAxisAlignment: CrossAxisAlignment.baseline,
                       textBaseline: TextBaseline.alphabetic,
                       children: [
-                        Text('$avgKcal', style: ts(26, w: FontWeight.w800)),
+                        Text('${summary.avgKcal}', style: ts(26, w: FontWeight.w800)),
                         const SizedBox(width: 4),
                         Text('kcal', style: ts(12, color: C.sub)),
                       ],
                     ),
                     const SizedBox(height: 16),
-                    WeekBarChart(values: chartValues, height: 160),
+                    WeekBarChart(
+                      values: summary.values,
+                      labels: summary.labels,
+                      goal: target.toDouble(),
+                      height: 160,
+                    ),
                   ],
                 ),
               ),
@@ -120,7 +150,9 @@ class _DiaryScreenState extends State<DiaryScreen> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Text(
-                        'No scans or meals logged for this account yet.',
+                        app.mealsLoading
+                            ? 'Loading meals...'
+                            : 'No meals logged today yet.',
                         style: ts(12.5, color: C.sub),
                       ),
                     ),
@@ -128,14 +160,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
                 )
               else
                 for (final m in meals) ...[
-                  MealTile(
-                    icon: LucideIcons.utensils,
-                    color: m.hasAllergyWarning ? C.red : C.green,
-                    tint: m.hasAllergyWarning ? C.redTint : C.greenTint,
-                    title: m.title,
-                    subtitle: '${m.mealType} · ${m.timeLabel}',
-                    kcal: m.kcal,
-                  ),
+                  _mealTile(m),
                   const SizedBox(height: 10),
                 ],
               if (yesterdayMeals.isNotEmpty) ...[
@@ -149,18 +174,12 @@ class _DiaryScreenState extends State<DiaryScreen> {
                 ),
                 const SizedBox(height: 10),
                 for (final m in yesterdayMeals) ...[
-                  MealTile(
-                    icon: LucideIcons.utensils,
-                    color: m.hasAllergyWarning ? C.red : C.green,
-                    tint: m.hasAllergyWarning ? C.redTint : C.greenTint,
-                    title: m.title,
-                    subtitle: '${m.mealType} · ${m.timeLabel}',
-                    kcal: m.kcal,
-                  ),
+                  _mealTile(m),
                   const SizedBox(height: 10),
                 ],
               ],
             ],
+            ),
           ),
         );
       },

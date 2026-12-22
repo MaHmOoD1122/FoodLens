@@ -26,7 +26,7 @@ class _ShellState extends State<Shell> {
           child: IndexedStack(
             index: tab,
             children: [
-              PatientsDirectoryScreen(),
+              const PatientsDirectoryScreen(),
               const ProtocolsPage(),
               const AlertsPage(),
               const DoctorProfilePage(),

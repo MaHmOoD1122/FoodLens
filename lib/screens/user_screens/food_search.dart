@@ -1,34 +1,65 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../load_widgets.dart';
+import '../../services/api_service.dart';
 import '../../theme.dart';
 
 class FoodItem {
   final String name;
+  final String? label;
   final String portion;
+  final int portionGrams;
   final int kcal;
   final IconData icon;
-  const FoodItem(this.name, this.portion, this.kcal, this.icon);
-}
 
-const _foods = <FoodItem>[
-  FoodItem('Grilled Salmon Salad', '320g', 420, LucideIcons.leaf),
-  FoodItem('Oatmeal with berries', '280g', 340, LucideIcons.croissant),
-  FoodItem('Apple & almonds', '150g', 210, LucideIcons.apple),
-  FoodItem('Margherita pizza', '260g', 690, LucideIcons.pizza),
-  FoodItem('Chicken rice bowl', '300g', 560, LucideIcons.soup),
-  FoodItem('Greek yogurt', '170g', 130, LucideIcons.cupSoda),
-  FoodItem('Scrambled eggs', '120g', 220, LucideIcons.egg),
-  FoodItem('Avocado toast', '160g', 310, LucideIcons.sandwich),
-  FoodItem('Caesar salad', '250g', 360, LucideIcons.salad),
-  FoodItem('Beef burger', '230g', 640, LucideIcons.beef),
-  FoodItem('Banana', '118g', 105, LucideIcons.banana),
-  FoodItem('Mixed nuts', '30g', 180, LucideIcons.nut),
-  FoodItem('Whole wheat pasta', '240g', 420, LucideIcons.wheat),
-  FoodItem('Lentil soup', '300g', 230, LucideIcons.soup),
-  FoodItem('Protein shake', '330ml', 160, LucideIcons.cupSoda),
-  FoodItem('Chocolate cookie', '40g', 190, LucideIcons.cookie),
-];
+  const FoodItem({
+    required this.name,
+    required this.label,
+    required this.portion,
+    required this.portionGrams,
+    required this.kcal,
+    required this.icon,
+  });
+
+  factory FoodItem.fromJson(Map<String, dynamic> json) {
+    final name = json['name'] as String? ?? 'Food';
+    return FoodItem(
+      name: name,
+      label: json['label'] as String?,
+      portion: json['portion'] as String? ?? '',
+      portionGrams: (json['portionGrams'] as num?)?.round() ?? 250,
+      kcal: (json['kcal'] as num?)?.round() ?? 0,
+      icon: _iconFor('$name ${json['mealType'] ?? ''}'.toLowerCase()),
+    );
+  }
+
+  static IconData _iconFor(String text) {
+    const icons = {
+      'pizza': LucideIcons.pizza,
+      'salad': LucideIcons.salad,
+      'soup': LucideIcons.soup,
+      'egg': LucideIcons.egg,
+      'burger': LucideIcons.beef,
+      'steak': LucideIcons.beef,
+      'sandwich': LucideIcons.sandwich,
+      'toast': LucideIcons.sandwich,
+      'apple': LucideIcons.apple,
+      'banana': LucideIcons.banana,
+      'nuts': LucideIcons.nut,
+      'pasta': LucideIcons.wheat,
+      'dessert': LucideIcons.cookie,
+      'beverage': LucideIcons.cupSoda,
+      'breakfast': LucideIcons.croissant,
+    };
+    for (final entry in icons.entries) {
+      if (text.contains(entry.key)) return entry.value;
+    }
+    return LucideIcons.utensils;
+  }
+}
 
 class FoodSearchSheet extends StatefulWidget {
   const FoodSearchSheet({super.key});
@@ -39,12 +70,63 @@ class FoodSearchSheet extends StatefulWidget {
 
 class _FoodSearchSheetState extends State<FoodSearchSheet> {
   String _q = '';
+  Timer? _debounce;
+  int _requestId = 0;
+  bool _loading = true;
+  String? _error;
+  List<FoodItem> _results = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _search();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    _q = value;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), _search);
+  }
+
+  Future<void> _search() async {
+    // Ignore answers that arrive after a newer search has started.
+    final id = ++_requestId;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    var results = const <FoodItem>[];
+    String? error;
+    try {
+      final json = await ApiService.instance.get(
+        '/api/meals/foods',
+        query: {'q': _q.trim()},
+        auth: false,
+      );
+      results = [
+        for (final raw in json['foods'] as List? ?? const [])
+          FoodItem.fromJson(Map<String, dynamic>.from(raw as Map)),
+      ];
+    } catch (e) {
+      error = apiErrorText(e);
+    }
+    if (!mounted || id != _requestId) return;
+    setState(() {
+      _loading = false;
+      _error = error;
+      _results = results;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final results = _foods
-        .where((f) => f.name.toLowerCase().contains(_q.trim().toLowerCase()))
-        .toList();
+    final results = _results;
     final kb = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.only(bottom: kb),
@@ -86,7 +168,7 @@ class _FoodSearchSheetState extends State<FoodSearchSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
                 autofocus: true,
-                onChanged: (v) => setState(() => _q = v),
+                onChanged: _onChanged,
                 style: ts(14),
                 cursorColor: C.green,
                 decoration: InputDecoration(
@@ -117,7 +199,17 @@ class _FoodSearchSheetState extends State<FoodSearchSheet> {
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: results.isEmpty
+              child: _error != null
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ErrorBanner(message: _error!, onRetry: _search),
+                      ),
+                    )
+                  : _loading && results.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : results.isEmpty
                   ? Center(
                       child: Text(
                         'No results for "$_q"',

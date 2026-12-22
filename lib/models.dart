@@ -47,6 +47,17 @@ class Doctor {
     this.approvalStatus = 'approved',
     this.accountStatus = 'active',
   });
+
+  factory Doctor.fromJson(Map<String, dynamic> json) => Doctor(
+    json['name'] ?? 'Doctor',
+    json['org'] ?? '',
+    json['title'] ?? 'Verified Dietitian',
+    code: json['code'] ?? '',
+    specialty: json['specialty'] ?? 'Clinical Nutrition',
+    licenseNumber: json['licenseNumber'] ?? '',
+    approvalStatus: json['approvalStatus'] ?? 'approved',
+    accountStatus: json['accountStatus'] ?? 'active',
+  );
 }
 
 const allergens = [
@@ -91,24 +102,6 @@ const activityLevels = [
   ActivityLevel('Very active', 1.725),
 ];
 
-const clinicRegistry = {
-  'DOC-8849': Doctor(
-    'Dr. David Vance, MS, RD',
-    'Metropolitan Clinical Nutrition & Allergy Center',
-    'Verified Dietitian',
-    code: 'DOC-8849',
-    specialty: 'Clinical Dietetics & Metabolism',
-    licenseNumber: 'LIC-8849-RD',
-    approvalStatus: 'approved',
-    accountStatus: 'active',
-  ),
-};
-
-Future<Doctor?> findClinic(String code) async {
-  await Future.delayed(const Duration(milliseconds: 400));
-  return clinicRegistry[code.trim().toUpperCase()];
-}
-
 class OnboardingData {
   String fullName = '';
   String email = '';
@@ -136,13 +129,10 @@ class OnboardingData {
     return (bmr * activity.factor + goal.calorieDelta + calorieAdjust).round();
   }
 
-  Map<String, dynamic> toUserJson(String id) => {
-    'id': id,
+  Map<String, dynamic> toRegisterJson() => {
     'fullName': fullName.trim().isEmpty ? 'User' : fullName.trim(),
     'email': email.trim().toLowerCase(),
     'password': password,
-    'role': 'user',
-    'accountStatus': 'active',
     'allergies': allergies.toList(),
     'noAllergies': noAllergies,
     'goalTitle': goal.title,
@@ -154,7 +144,6 @@ class OnboardingData {
     'age': age,
     'targetCalories': targetCalories,
     'doctorCode': doctor?.code,
-    'doctorName': doctor?.name,
   };
 }
 
@@ -162,7 +151,6 @@ class AppUser {
   final String id;
   final String fullName;
   final String email;
-  final String password;
   final String role; // 'user' | 'doctor' | 'admin'
   final String approvalStatus; // 'pending' | 'approved' | 'rejected' (للدكتور)
   final String accountStatus; // 'active' | 'suspended'
@@ -179,6 +167,9 @@ class AppUser {
   final double weightKg;
   final int age;
   final int targetCalories;
+  final int proteinTargetG;
+  final int carbsTargetG;
+  final int fatsTargetG;
   final String? doctorCode;
   final String? doctorName;
 
@@ -186,7 +177,6 @@ class AppUser {
     required this.id,
     required this.fullName,
     required this.email,
-    required this.password,
     required this.role,
     this.approvalStatus = 'approved',
     this.accountStatus = 'active',
@@ -203,17 +193,20 @@ class AppUser {
     this.weightKg = 70.0,
     this.age = 25,
     this.targetCalories = 2000,
+    this.proteinTargetG = 150,
+    this.carbsTargetG = 225,
+    this.fatsTargetG = 56,
     this.doctorCode,
     this.doctorName,
   });
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
     final role = (json['role'] as String?) ?? 'user';
+    final target = (json['targetCalories'] as num?)?.toInt() ?? 2000;
     return AppUser(
       id: json['id'] ?? '',
       fullName: json['fullName'] ?? 'User',
       email: json['email'] ?? '',
-      password: json['password'] ?? '',
       role: role,
       approvalStatus:
           json['approvalStatus'] ?? (role == 'doctor' ? 'pending' : 'approved'),
@@ -230,7 +223,13 @@ class AppUser {
       heightCm: (json['heightCm'] as num?)?.toDouble() ?? 175.0,
       weightKg: (json['weightKg'] as num?)?.toDouble() ?? 70.0,
       age: (json['age'] as num?)?.toInt() ?? 25,
-      targetCalories: (json['targetCalories'] as num?)?.toInt() ?? 2000,
+      targetCalories: target,
+      proteinTargetG:
+          (json['proteinTargetG'] as num?)?.toInt() ?? (target * 0.075).round(),
+      carbsTargetG:
+          (json['carbsTargetG'] as num?)?.toInt() ?? (target * 0.1125).round(),
+      fatsTargetG:
+          (json['fatsTargetG'] as num?)?.toInt() ?? (target * 0.25 / 9).round(),
       doctorCode: json['doctorCode'],
       doctorName: json['doctorName'],
     );
@@ -258,8 +257,4 @@ class AppUser {
     if (b < 30) return 'Overweight';
     return 'Obese';
   }
-
-  int get proteinTargetG => ((targetCalories * 0.30) / 4).round();
-  int get carbsTargetG => ((targetCalories * 0.45) / 4).round();
-  int get fatsTargetG => ((targetCalories * 0.25) / 9).round();
 }

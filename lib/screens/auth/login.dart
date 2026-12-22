@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../models.dart';
+import '../../services/api_service.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
 
@@ -35,24 +37,24 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     setState(() => _isLoading = true);
-    final user = await LocalAuthService.instance.login(email, pass);
+    AppUser? user;
+    try {
+      user = await LocalAuthService.instance.login(email, pass);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(apiErrorText(e)), backgroundColor: C.red),
+      );
+      return;
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
     if (!mounted) return;
-    setState(() => _isLoading = false);
 
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Invalid email or password.'),
-          backgroundColor: C.red,
-        ),
-      );
-      return;
-    }
-
-    if (user.isSuspended) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This account is currently suspended.'),
           backgroundColor: C.red,
         ),
       );

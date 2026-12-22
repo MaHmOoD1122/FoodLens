@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../load_widgets.dart';
 import '../../models.dart';
+import '../../services/api_service.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
 
@@ -44,9 +46,19 @@ class _ClinicianDirectoryScreenState extends State<ClinicianDirectoryScreen> {
                 return matchesQuery && matchesChip;
               }).toList();
 
-              return ListView(
+              return RefreshIndicator(
+                onRefresh: LocalAuthService.instance.refreshAdminData,
+                child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
+                  if (snapshot.hasError)
+                    ErrorBanner(
+                      message: apiErrorText(snapshot.error!),
+                      onRetry: LocalAuthService.instance.refreshAdminData,
+                    )
+                  else if (!snapshot.hasData)
+                    const LinearProgressIndicator(minHeight: 2),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -234,7 +246,7 @@ class _ClinicianDirectoryScreenState extends State<ClinicianDirectoryScreen> {
                         child: _DirectoryStatCard(
                           title: 'Verified Clinics',
                           value: '${allApproved.length}',
-                          footer: '94% pairing activity',
+                          footer: 'With an active license',
                           dotColor: C.blue,
                           icon: Icons.domain_outlined,
                           iconColor: C.blue,
@@ -277,6 +289,7 @@ class _ClinicianDirectoryScreenState extends State<ClinicianDirectoryScreen> {
                     ),
                   ),
                 ],
+                ),
               );
             },
           );

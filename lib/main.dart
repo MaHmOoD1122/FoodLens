@@ -4,6 +4,8 @@ import 'screens/admin_screens/admin_shell.dart';
 import 'screens/user_screens/allergies_page.dart';
 import 'screens/auth/login.dart';
 import 'screens/auth/sign_up.dart';
+import 'screens/auth/session_gate.dart';
+import 'services/local_auth_service.dart';
 import 'theme.dart';
 
 void main() {
@@ -17,10 +19,12 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
+      scaffoldMessengerKey: appMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       title: 'FoodLens AI System',
-      home: const SignUp(),
+      home: const SessionGate(),
       routes: {
         '/signup': (context) => const SignUp(),
         '/login': (context) => const LoginScreen(),

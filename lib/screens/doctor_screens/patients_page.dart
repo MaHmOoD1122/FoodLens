@@ -1,4 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../load_widgets.dart';
+import '../../services/local_auth_service.dart';
+import '../../state.dart';
+import 'targets_sheet.dart';
 
 class PatientItem {
   final String id;
@@ -41,147 +47,43 @@ class PatientItem {
     this.criticalAlertNote,
   });
 
-  factory PatientItem.fromJson(Map<String, dynamic> json) => PatientItem(
-    id: json['id'] as String,
-    name: json['name'] as String,
-    age: json['age'] as int,
-    sex: json['sex'] as String,
-    initials: json['initials'] as String,
-    avatarUrl: json['avatarUrl'] as String?,
-    adherence: json['adherence'] as int,
-    adherenceLabel: json['adherenceLabel'] as String,
-    consumedKcal: json['consumedKcal'] as int,
-    ceilingKcal: json['ceilingKcal'] as int,
-    protocolOrAllergy: json['protocolOrAllergy'] as String,
-    lastScanText: json['lastScanText'] as String,
-    statusBadge: json['statusBadge'] as String,
-    hasAllergyRisk: json['hasAllergyRisk'] as bool? ?? false,
-    isOverCalorie: json['isOverCalorie'] as bool? ?? false,
-    hasCriticalAlert: json['hasCriticalAlert'] as bool? ?? false,
-    criticalAlertTime: json['criticalAlertTime'] as String?,
-    criticalAlertNote: json['criticalAlertNote'] as String?,
-  );
-
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'age': age,
-    'sex': sex,
-    'initials': initials,
-    'avatarUrl': avatarUrl,
-    'adherence': adherence,
-    'adherenceLabel': adherenceLabel,
-    'consumedKcal': consumedKcal,
-    'ceilingKcal': ceilingKcal,
-    'protocolOrAllergy': protocolOrAllergy,
-    'lastScanText': lastScanText,
-    'statusBadge': statusBadge,
-    'hasAllergyRisk': hasAllergyRisk,
-    'isOverCalorie': isOverCalorie,
-    'hasCriticalAlert': hasCriticalAlert,
-    'criticalAlertTime': criticalAlertTime,
-    'criticalAlertNote': criticalAlertNote,
-  };
-}
-
-class PatientsRepository {
-  Future<List<PatientItem>> fetchPatients({
-    String? query,
-    String? filter,
-  }) async {
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-    return _mockPatients;
+  factory PatientItem.fromPatient(Patient p) {
+    AlertItem? alert;
+    for (final a in app.openAlerts) {
+      if (a.pid == p.id && a.type == 'allergy') {
+        alert = a;
+        break;
+      }
+    }
+    final surplus = p.consumed - p.ceiling;
+    return PatientItem(
+      id: p.id,
+      name: p.name,
+      age: p.age,
+      sex: p.sex.isEmpty
+          ? ''
+          : '${p.sex[0].toUpperCase()}${p.sex.substring(1)}',
+      initials: p.initials,
+      adherence: p.adh,
+      adherenceLabel: alert != null ? 'Needs Review' : p.status,
+      consumedKcal: p.consumed,
+      ceilingKcal: p.ceiling,
+      protocolOrAllergy: p.allergy ? 'Allergies: ${p.allergyTxt}' : p.plan,
+      lastScanText: 'Last meal: ${p.last}',
+      statusBadge: p.over ? '+$surplus kcal over target' : p.status,
+      hasAllergyRisk: p.allergy,
+      isOverCalorie: p.over,
+      hasCriticalAlert: alert != null,
+      criticalAlertTime: alert?.time,
+      criticalAlertNote: alert == null
+          ? null
+          : '${alert.title}${alert.item == null ? '' : ' (${alert.item})'}',
+    );
   }
-
-  static const List<PatientItem> _mockPatients = [
-    PatientItem(
-      id: '#AL-8492',
-      name: 'Alex Johnson',
-      age: 28,
-      sex: 'Male',
-      initials: 'AJ',
-      adherence: 94,
-      adherenceLabel: 'High Compliance',
-      consumedKcal: 1240,
-      ceilingKcal: 1850,
-      protocolOrAllergy: 'Peanut / Tree Nut Protocol Active',
-      lastScanText: 'Last scan: 12:40 PM (Grilled Salmon)',
-      statusBadge: 'In Target',
-      hasAllergyRisk: true,
-      isOverCalorie: false,
-    ),
-    PatientItem(
-      id: '#ML-3319',
-      name: 'Michael Lin',
-      age: 34,
-      sex: 'Male',
-      initials: 'ML',
-      adherence: 86,
-      adherenceLabel: 'Needs Immediate Review',
-      consumedKcal: 1580,
-      ceilingKcal: 1600,
-      protocolOrAllergy: 'Shellfish Restriction Active',
-      lastScanText: 'Last scan: 1:15 PM (Lunch Scan)',
-      statusBadge: 'Needs Immediate Review',
-      hasAllergyRisk: true,
-      isOverCalorie: false,
-      hasCriticalAlert: true,
-      criticalAlertTime: '1:15 PM',
-      criticalAlertNote:
-          'Shellfish Cross-Contamination Flagged in Lunch Scan (1:15 PM)',
-    ),
-    PatientItem(
-      id: '#MM-9042',
-      name: 'Marcus Miller',
-      age: 42,
-      sex: 'Male',
-      initials: 'MM',
-      adherence: 88,
-      adherenceLabel: 'Moderate',
-      consumedKcal: 2100,
-      ceilingKcal: 1950,
-      protocolOrAllergy: 'Type-2 Glycemic Management',
-      lastScanText: '+150 kcal over Rx',
-      statusBadge: '+150 kcal over Rx',
-      hasAllergyRisk: false,
-      isOverCalorie: true,
-    ),
-    PatientItem(
-      id: '#SJ-5120',
-      name: 'Sam Jenkins',
-      age: 31,
-      sex: 'Male',
-      initials: 'SJ',
-      adherence: 97,
-      adherenceLabel: 'Excellent',
-      consumedKcal: 980,
-      ceilingKcal: 1700,
-      protocolOrAllergy: 'Anti-Inflammatory Mediterranean',
-      lastScanText: 'Last scan: 11:20 AM (Greek Bowl)',
-      statusBadge: 'On Schedule',
-      hasAllergyRisk: false,
-      isOverCalorie: false,
-    ),
-  ];
 }
 
 class PatientsDirectoryScreen extends StatefulWidget {
-  final PatientsRepository repository;
-  final String doctorName;
-  final String doctorRole;
-  final String inviteCode;
-  final VoidCallback? onTapPatient;
-  final VoidCallback? onTapInvite;
-
-  PatientsDirectoryScreen({
-    super.key,
-    PatientsRepository? repository,
-    this.doctorName = 'Dr. David Vance',
-    this.doctorRole = 'CLINICAL DIETITIAN',
-    this.inviteCode = 'DOC-8849',
-    this.onTapPatient,
-    this.onTapInvite,
-  }) : repository = repository ?? PatientsRepository();
+  const PatientsDirectoryScreen({super.key});
 
   @override
   State<PatientsDirectoryScreen> createState() =>
@@ -204,16 +106,8 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
   static const Color _amberText = Color(0xFFD97706);
 
   final TextEditingController _searchController = TextEditingController();
-  List<PatientItem> _patients = const [];
-  bool _loading = true;
   String _selectedFilter = 'all';
   String _query = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPatients();
-  }
 
   @override
   void dispose() {
@@ -221,33 +115,33 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
     super.dispose();
   }
 
-  Future<void> _loadPatients() async {
-    setState(() => _loading = true);
-    final data = await widget.repository.fetchPatients(
-      query: _query,
-      filter: _selectedFilter,
+  void _copyClinicCode() {
+    final code = LocalAuthService.instance.currentUser?.clinicCode;
+    if (code == null) return;
+    Clipboard.setData(ClipboardData(text: code));
+    LocalAuthService.instance.showMessage(
+      'Clinic code $code copied. Share it with your patient.',
     );
-    if (!mounted) return;
-    setState(() {
-      _patients = data;
-      _loading = false;
-    });
   }
 
   @override
-  Widget build(BuildContext context) {
-    final allergyCount = _patients.where((p) => p.hasAllergyRisk).length;
-    final overCalorieCount = _patients.where((p) => p.isOverCalorie).length;
-    final alertCount = _patients
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: app, builder: (_, __) => _content());
+
+  Widget _content() {
+    final patients = app.patients.map(PatientItem.fromPatient).toList();
+    final allergyCount = patients.where((p) => p.hasAllergyRisk).length;
+    final overCalorieCount = patients.where((p) => p.isOverCalorie).length;
+    final alertCount = patients
         .where((p) => p.hasCriticalAlert || p.hasAllergyRisk)
         .length;
-    final avgAdherence = _patients.isEmpty
+    final avgAdherence = patients.isEmpty
         ? 0
-        : (_patients.map((p) => p.adherence).reduce((a, b) => a + b) /
-                  _patients.length)
+        : (patients.map((p) => p.adherence).reduce((a, b) => a + b) /
+                  patients.length)
               .round();
 
-    final filteredPatients = _patients.where((p) {
+    final filteredPatients = patients.where((p) {
       final matchesFilter = switch (_selectedFilter) {
         'allergy' => p.hasAllergyRisk,
         'over' => p.isOverCalorie,
@@ -262,8 +156,9 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
       backgroundColor: _bgPage,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: _loadPatients,
+          onRefresh: app.loadDoctorData,
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
               _buildTopBar(),
@@ -271,7 +166,7 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
               _buildTitleRow(),
               const SizedBox(height: 14),
               _buildSummaryRow(
-                totalCount: _patients.length,
+                totalCount: patients.length,
                 alertCount: alertCount,
                 avgAdherence: avgAdherence,
               ),
@@ -279,12 +174,17 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
               _buildSearchField(),
               const SizedBox(height: 10),
               _buildFilterPills(
-                totalCount: _patients.length,
+                totalCount: patients.length,
                 allergyCount: allergyCount,
                 overCount: overCalorieCount,
               ),
               const SizedBox(height: 14),
-              if (_loading)
+              if (app.doctorError != null)
+                ErrorBanner(
+                  message: app.doctorError!,
+                  onRetry: app.loadDoctorData,
+                ),
+              if (app.doctorLoading && patients.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 48),
                   child: Center(child: CircularProgressIndicator()),
@@ -340,7 +240,7 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                widget.doctorName,
+                app.doctorName,
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -355,7 +255,7 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  widget.doctorRole,
+                  'VERIFIED CLINICIAN',
                   style: const TextStyle(
                     fontSize: 9,
                     fontWeight: FontWeight.w700,
@@ -389,7 +289,7 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
         ),
         const SizedBox(width: 4),
         InkWell(
-          onTap: widget.onTapInvite,
+          onTap: _copyClinicCode,
           borderRadius: BorderRadius.circular(20),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -416,7 +316,7 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  widget.inviteCode,
+                  LocalAuthService.instance.currentUser?.clinicCode ?? '',
                   style: const TextStyle(
                     color: Color(0xFFA7F3D0),
                     fontSize: 10,
@@ -612,7 +512,7 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
         ),
       ),
       child: InkWell(
-        onTap: widget.onTapPatient,
+        onTap: () => showTargetsSheet(context, p.id),
         borderRadius: BorderRadius.circular(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models.dart';
+import '../../services/api_service.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
 import 'done_page.dart';
@@ -26,21 +27,42 @@ class _DoctorPageState extends State<DoctorPage> {
       notFound = false;
       found = null;
     });
-    final doctor = await findClinic(controller.text);
+    try {
+      final doctor = await LocalAuthService.instance.findClinic(
+        controller.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        found = doctor;
+        notFound = doctor == null;
+      });
+    } catch (e) {
+      _showError(e);
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  void _showError(Object e) {
     if (!mounted) return;
-    setState(() {
-      loading = false;
-      found = doctor;
-      notFound = doctor == null;
-    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(apiErrorText(e)), backgroundColor: C.red),
+    );
   }
 
   Future<void> finish({bool solo = false}) async {
+    if (loading) return;
     d.doctor = solo ? null : found;
     setState(() => loading = true);
-    await LocalAuthService.instance.registerUser(d);
+    try {
+      await LocalAuthService.instance.registerUser(d);
+    } catch (e) {
+      _showError(e);
+      return;
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
     if (!mounted) return;
-    setState(() => loading = false);
 
     Navigator.pushAndRemoveUntil(
       context,
@@ -334,7 +356,7 @@ class _DoctorPageState extends State<DoctorPage> {
                 height: 52,
                 child: FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: C.green),
-                  onPressed: found == null ? null : () => finish(),
+                  onPressed: found == null || loading ? null : () => finish(),
                   child: const Text(
                     'Connect & Continue',
                     style: TextStyle(fontSize: 16),
@@ -343,7 +365,7 @@ class _DoctorPageState extends State<DoctorPage> {
               ),
             ),
             TextButton(
-              onPressed: () => finish(solo: true),
+              onPressed: loading ? null : () => finish(solo: true),
               child: const Text("I'm doing this solo (Skip for now)"),
             ),
           ],

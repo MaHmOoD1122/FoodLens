@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'services/local_auth_service.dart';
 import 'theme.dart';
 
 class AppCard extends StatelessWidget {
@@ -55,7 +56,9 @@ class Avatar extends StatelessWidget {
         color: C.greenTint,
         alignment: Alignment.center,
         child: Text(
-          'A',
+          (LocalAuthService.instance.currentUser?.firstName ?? 'U')
+              .padRight(1, 'U')[0]
+              .toUpperCase(),
           style: ts(size * .42, w: FontWeight.w800, color: C.green),
         ),
       ),
@@ -297,25 +300,28 @@ class _DashPainter extends CustomPainter {
 
 class WeekBarChart extends StatelessWidget {
   final List<double> values;
-  final int selected;
+  final List<String> labels;
+
+  /// Highlighted bar. The last one when null.
+  final int? selected;
   final double goal;
-  final double maxValue;
   final double height;
   const WeekBarChart({
     super.key,
     required this.values,
-    this.selected = 2,
+    required this.labels,
+    this.selected,
     this.goal = 1850,
-    this.maxValue = 2200,
     this.height = 150,
   });
-
-  static const _labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
   @override
   Widget build(BuildContext context) {
     const labelH = 20.0;
     final barArea = height - labelH;
+    final highlighted = selected ?? values.length - 1;
+    // Leave room above the highest bar and the goal line.
+    final maxValue = [goal, 1.0, ...values].reduce(math.max) * 1.15;
     final lineY = barArea * (1 - goal / maxValue);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
@@ -337,7 +343,7 @@ class WeekBarChart extends StatelessWidget {
             Positioned(
               right: 0,
               top: lineY - 14,
-              child: Text('Goal 1,850', style: ts(9, color: C.sub)),
+              child: Text('Goal ${goal.round()}', style: ts(9, color: C.sub)),
             ),
             Positioned.fill(
               child: Row(
@@ -349,10 +355,10 @@ class WeekBarChart extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           Container(
-                            width: 22,
+                            width: values.length > 7 ? 14 : 22,
                             height: barArea * (values[i] / maxValue) * t,
                             decoration: BoxDecoration(
-                              color: i == selected ? C.green : C.greenLight,
+                              color: i == highlighted ? C.green : C.greenLight,
                               borderRadius: BorderRadius.circular(8),
                             ),
                           ),
@@ -360,13 +366,13 @@ class WeekBarChart extends StatelessWidget {
                             height: labelH,
                             child: Center(
                               child: Text(
-                                _labels[i],
+                                labels[i],
                                 style: ts(
                                   10,
-                                  w: i == selected
+                                  w: i == highlighted
                                       ? FontWeight.w800
                                       : FontWeight.w600,
-                                  color: i == selected ? C.text : C.sub,
+                                  color: i == highlighted ? C.text : C.sub,
                                 ),
                               ),
                             ),

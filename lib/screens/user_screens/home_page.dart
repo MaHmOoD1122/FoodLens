@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../load_widgets.dart';
 import '../../services/local_auth_service.dart';
 import '../../state.dart';
 import '../../theme.dart';
@@ -16,22 +17,21 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _selectedDayIndex = 2;
+  // Days before today: 0 = today, 5 = five days ago.
+  int _daysAgo = 0;
 
-  final List<_DayItem> _days = const [
-    _DayItem('Mon', '12'),
-    _DayItem('Tue', '13'),
-    _DayItem('Wed', '14'),
-    _DayItem('Thu', '15'),
-    _DayItem('Fri', '16'),
-    _DayItem('Sat', '17'),
-  ];
+  static const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  @override
-  void initState() {
-    super.initState();
-    // TODO(backend): Replace mock seeding with a backend dashboard fetch
-    app.seedMockMealsForCurrentUser();
+  DateTime _day(int daysAgo) {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day - daysAgo);
+  }
+
+  String get _greeting {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 18) return 'Good afternoon';
+    return 'Good evening';
   }
 
   @override
@@ -40,32 +40,38 @@ class _HomeScreenState extends State<HomeScreen> {
       listenable: app,
       builder: (context, _) {
         final user = LocalAuthService.instance.currentUser;
-        final userName = user?.firstName ?? 'Alex';
+        final userName = user?.firstName ?? 'User';
         final targetCal = user?.targetCalories ?? 1850;
         final proteinGoal = user?.proteinTargetG ?? 120;
         final carbsGoal = user?.carbsTargetG ?? 210;
         final fatsGoal = user?.fatsTargetG ?? 60;
 
-        final eatenCal = app.totalConsumedToday;
-        final burnedCal = app.burnedCaloriesToday;
-        final proteinEaten = app.totalProteinToday;
-        final carbsEaten = app.totalCarbsToday;
-        final fatsEaten = app.totalFatsToday;
-        final meals = app.currentUserMeals;
+        final meals = app.mealsOn(_day(_daysAgo));
+        final eatenCal = meals.fold<int>(0, (sum, m) => sum + m.kcal);
+        final proteinEaten = meals.fold<int>(0, (sum, m) => sum + m.proteinG);
+        final carbsEaten = meals.fold<int>(0, (sum, m) => sum + m.carbsG);
+        final fatsEaten = meals.fold<int>(0, (sum, m) => sum + m.fatsG);
 
         return SafeArea(
           bottom: false,
-          child: ListView(
+          child: RefreshIndicator(
+            onRefresh: app.refreshUserData,
+            child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
             children: [
               _buildHeader(userName),
+              if (app.mealsError != null) ...[
+                const SizedBox(height: 14),
+                ErrorBanner(message: app.mealsError!, onRetry: app.loadMeals),
+              ],
               const SizedBox(height: 14),
               _buildWeekStrip(),
               const SizedBox(height: 14),
               _buildCalorieCard(
                 eatenCal: eatenCal,
                 targetCal: targetCal,
-                burnedCal: burnedCal,
+                burnedCal: 0, // no activity tracking yet
                 proteinEaten: proteinEaten,
                 proteinGoal: proteinGoal,
                 carbsEaten: carbsEaten,
@@ -78,6 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 14),
               _buildSmartScanCard(),
             ],
+            ),
           ),
         );
       },
@@ -97,7 +104,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Good morning', style: ts(11.5, color: C.sub)),
+              Text(_greeting, style: ts(11.5, color: C.sub)),
               Text(
                 userName,
                 style: ts(17, w: FontWeight.w800, color: C.text),
@@ -128,12 +135,14 @@ class _HomeScreenState extends State<HomeScreen> {
         border: Border.all(color: C.cardBorder),
       ),
       child: Row(
-        children: List.generate(_days.length, (index) {
-          final item = _days[index];
-          final selected = index == _selectedDayIndex;
+        children: List.generate(6, (index) {
+          final daysAgo = 5 - index;
+          final date = _day(daysAgo);
+          final item = _DayItem(_dayNames[date.weekday - 1], '${date.day}');
+          final selected = daysAgo == _daysAgo;
           return Expanded(
             child: GestureDetector(
-              onTap: () => setState(() => _selectedDayIndex = index),
+              onTap: () => setState(() => _daysAgo = daysAgo),
               behavior: HitTestBehavior.opaque,
               child: Container(
                 margin: const EdgeInsets.symmetric(horizontal: 2),
@@ -391,7 +400,10 @@ class _HomeScreenState extends State<HomeScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              "Today's meals",
+              _daysAgo == 0
+                  ? "Today's meals"
+                  : 'Meals on ${_dayNames[_day(_daysAgo).weekday - 1]} '
+                        '${_day(_daysAgo).day}',
               style: ts(17, w: FontWeight.w800, color: C.text),
             ),
             GestureDetector(
@@ -416,7 +428,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               children: [
                 Text(
-                  'No meals logged yet',
+                  app.mealsLoading ? 'Loading meals...' : 'No meals logged yet',
                   style: ts(14, w: FontWeight.w700, color: C.text),
                 ),
                 const SizedBox(height: 4),

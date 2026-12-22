@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../services/api_service.dart';
 import '../../services/local_auth_service.dart';
-import '../../state.dart';
 import '../../theme.dart';
-import 'doctor_shell.dart';
 
 class RegisterPage extends StatefulWidget {
   final String? initialName;
@@ -76,8 +75,6 @@ class _RegisterPageState extends State<RegisterPage> {
 
     setState(() => _isSubmitting = true);
     try {
-      app.register(name.text.trim());
-
       final doctorUser = await LocalAuthService.instance.registerDoctor(
         fullName: name.text.trim(),
         email:
@@ -100,6 +97,8 @@ class _RegisterPageState extends State<RegisterPage> {
         MaterialPageRoute(builder: (_) => destination),
         (_) => false,
       );
+    } catch (e) {
+      if (mounted) snack(context, apiErrorText(e));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -123,11 +122,8 @@ class _RegisterPageState extends State<RegisterPage> {
       ),
       centerTitle: true,
       leading: TextButton(
-        onPressed: () => Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const Shell()),
-        ),
-        child: const Text('‹ Skip'),
+        onPressed: () => Navigator.maybePop(context),
+        child: const Text('‹ Back'),
       ),
       leadingWidth: 70,
     ),

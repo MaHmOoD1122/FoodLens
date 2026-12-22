@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../load_widgets.dart';
 import '../../models.dart';
+import '../../services/api_service.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
 
@@ -41,9 +43,19 @@ class _ClinicianApprovalsScreenState extends State<ClinicianApprovalsScreen> {
               final visibleDocs =
                   (snapshot.data?[2] as List<AppUser>?) ?? const [];
 
-              return ListView(
+              return RefreshIndicator(
+                onRefresh: LocalAuthService.instance.refreshAdminData,
+                child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                 children: [
+                  if (snapshot.hasError)
+                    ErrorBanner(
+                      message: apiErrorText(snapshot.error!),
+                      onRetry: LocalAuthService.instance.refreshAdminData,
+                    )
+                  else if (!snapshot.hasData)
+                    const LinearProgressIndicator(minHeight: 2),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -195,6 +207,7 @@ class _ClinicianApprovalsScreenState extends State<ClinicianApprovalsScreen> {
                         const SizedBox(height: 14),
                     ],
                 ],
+                ),
               );
             },
           );

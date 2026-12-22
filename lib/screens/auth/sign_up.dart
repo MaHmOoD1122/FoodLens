@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models.dart';
+import '../../services/api_service.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
 import '../user_screens/allergies_page.dart';
@@ -122,9 +123,7 @@ class _SignUpState extends State<SignUp> {
 
     setState(() => _isLoading = true);
     try {
-      final exists = await LocalAuthService.instance
-          .isEmailTaken(email)
-          .timeout(const Duration(seconds: 3));
+      final exists = await LocalAuthService.instance.isEmailTaken(email);
 
       if (!mounted) return;
 
@@ -163,7 +162,7 @@ class _SignUpState extends State<SignUp> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: C.red),
+        SnackBar(content: Text(apiErrorText(e)), backgroundColor: C.red),
       );
     } finally {
       if (mounted) {

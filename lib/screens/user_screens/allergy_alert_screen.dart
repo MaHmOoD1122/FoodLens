@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../load_widgets.dart';
 import '../../theme.dart';
 
 class AllergyAlertScreen extends StatelessWidget {
@@ -146,10 +147,9 @@ class _Hero extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Image.asset(
-            imageAsset,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Container(color: C.navy),
+          MealPhoto(
+            path: imageAsset,
+            fallback: Container(color: C.navy),
           ),
           const DecoratedBox(
             decoration: BoxDecoration(
@@ -208,7 +208,7 @@ class _Hero extends StatelessWidget {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                'AI Scan Complete',
+                                matchPercent > 0 ? 'AI Scan Complete' : 'Allergy Check',
                                 style: ts(
                                   11,
                                   w: FontWeight.w700,
@@ -265,7 +265,8 @@ class _Hero extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
+                Expanded(
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -283,6 +284,7 @@ class _Hero extends StatelessWidget {
                       style: ts(20, w: FontWeight.w800, color: Colors.white),
                     ),
                   ],
+                  ),
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -303,7 +305,7 @@ class _Hero extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '$matchPercent% Match',
+                        matchPercent > 0 ? '$matchPercent% Match' : 'Food list',
                         style: ts(12, w: FontWeight.w600, color: Colors.white),
                       ),
                     ],
@@ -385,7 +387,7 @@ class _AlertCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Allergen Detected!',
+                        'Possible Allergen!',
                         style: ts(18, w: FontWeight.w800, color: C.redDark),
                       ),
                       const SizedBox(height: 6),
@@ -413,7 +415,7 @@ class _AlertCard extends StatelessWidget {
                         TextSpan(
                           style: ts(13, color: C.subDark, height: 1.45),
                           children: [
-                            const TextSpan(text: 'Contains '),
+                            const TextSpan(text: 'May contain '),
                             TextSpan(
                               text: allergenNames,
                               style: ts(
@@ -446,7 +448,7 @@ class _AlertCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Identified Critical Ingredients:',
+                    'Typical allergens in this dish:',
                     style: ts(11, w: FontWeight.w700, color: C.redDark),
                   ),
                   const SizedBox(height: 10),
@@ -481,7 +483,7 @@ class _AlertCard extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Consuming this meal may cause an allergic reaction. '
+                      'The AI recognizes the dish, not its ingredients. Eating this meal may cause an allergic reaction. '
                       'Please verify with preparation staff or substitute ingredients.',
                       style: ts(12, color: C.subDark, height: 1.5),
                     ),
@@ -563,7 +565,7 @@ class _SummaryCard extends StatelessWidget {
                 style: ts(11, w: FontWeight.w800, color: C.brand, ls: 0.6),
               ),
               Text(
-                'Estimated Accuracy: $accuracy%',
+                accuracy > 0 ? 'AI confidence: $accuracy%' : 'Estimated values',
                 style: ts(11, color: C.subDark),
               ),
             ],
@@ -607,9 +609,8 @@ class _SummaryCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: _MacroBox(
-                  label: 'Fat (Allergen)',
+                  label: 'Fat',
                   value: '${fat}g',
-                  danger: true,
                 ),
               ),
             ],
@@ -621,23 +622,17 @@ class _SummaryCard extends StatelessWidget {
 }
 
 class _MacroBox extends StatelessWidget {
-  const _MacroBox({
-    required this.label,
-    required this.value,
-    this.danger = false,
-  });
+  const _MacroBox({required this.label, required this.value});
   final String label;
   final String value;
-  final bool danger;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
       decoration: BoxDecoration(
-        color: danger ? C.redTint : C.bg,
+        color: C.bg,
         borderRadius: BorderRadius.circular(12),
-        border: danger ? Border.all(color: C.redBorder) : null,
       ),
       child: Column(
         children: [
@@ -647,8 +642,7 @@ class _MacroBox extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: ts(
               11,
-              w: danger ? FontWeight.w600 : FontWeight.w500,
-              color: danger ? C.redDark : C.subDark,
+              color: C.subDark,
             ),
           ),
           const SizedBox(height: 2),
@@ -657,7 +651,7 @@ class _MacroBox extends StatelessWidget {
             style: ts(
               16,
               w: FontWeight.w800,
-              color: danger ? C.redDark : C.text,
+              color: C.text,
             ),
           ),
         ],

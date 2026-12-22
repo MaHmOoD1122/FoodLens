@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../load_widgets.dart';
 import '../../theme.dart';
 
 class AnalysisScreen extends StatelessWidget {
@@ -113,10 +114,9 @@ class AnalysisScreen extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.asset(
-                    imageAsset,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
+                  MealPhoto(
+                    path: imageAsset,
+                    fallback: Container(
                       color: C.lavender,
                       alignment: Alignment.center,
                       child: Icon(
@@ -296,7 +296,11 @@ class _Header extends StatelessWidget {
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      'Analysis complete • High confidence',
+                      match == 0
+                          ? 'Selected from the food list'
+                          : match >= 50
+                          ? 'Dish confirmed by you'
+                          : 'Low AI confidence, please double-check',
                       style: ts(12, color: C.subDark),
                     ),
                   ),
@@ -306,7 +310,8 @@ class _Header extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Container(
+        if (match > 0)
+          Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: C.greenBadge,

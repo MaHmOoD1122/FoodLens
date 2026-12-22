@@ -40,6 +40,9 @@ dependencies:
   lucide_icons_flutter: ^4.0.3
   camera: ^0.12.2
   image_picker: ^1.2.4
+  http: ^1.6.0
+  http_parser: ^4.1.2
+  flutter_secure_storage: ^10.0.0
 
 dev_dependencies:
   flutter_test:
@@ -61,9 +64,7 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
-    - assets/data/mock_db.json
     - assets/google-icon.svg
-    - assets/data/scan_mock_db.json
 
   fonts:
     - family: PlusJakartaSans

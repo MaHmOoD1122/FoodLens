@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../load_widgets.dart';
 import '../../state.dart';
 import '../../theme.dart';
 
@@ -20,7 +21,10 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
       final list = app.protocols
           .where((p) => filter == 'all' || p.cat == filter)
           .toList();
-      return ListView(
+      return RefreshIndicator(
+        onRefresh: app.loadDoctorData,
+        child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
         children: [
           DocHeader(app.doctorName),
@@ -70,11 +74,19 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (list.isEmpty)
+                if (app.doctorError != null)
+                  ErrorBanner(
+                    message: app.doctorError!,
+                    onRetry: app.loadDoctorData,
+                  )
+                else if (list.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(30),
                     child: Center(
-                      child: Text('No protocols.', style: ts(14, color: C.sub)),
+                      child: Text(
+                        app.doctorLoading ? 'Loading protocols...' : 'No protocols.',
+                        style: ts(14, color: C.sub),
+                      ),
                     ),
                   ),
                 for (final p in list) _card(context, p),
@@ -82,6 +94,7 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
             ),
           ),
         ],
+        ),
       );
     },
   );
@@ -195,8 +208,11 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
                     ),
                     TextButton(
                       onPressed: () {
-                        app.deleteProtocol(p.id);
                         Navigator.pop(c);
+                        runAction(
+                          () => app.deleteProtocol(p.id),
+                          done: 'Protocol deleted',
+                        );
                       },
                       child: Text('Delete', style: ts(14, color: C.red)),
                     ),
@@ -224,6 +240,11 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
         children: [
           Text('Assign “${p.name}”', style: ts(16, w: FontWeight.w800)),
           const SizedBox(height: 10),
+          if (app.patients.isEmpty)
+            Text(
+              'No patients are linked to your clinic code yet.',
+              style: ts(13, color: C.sub),
+            ),
           for (final pt in app.patients)
             ListTile(
               leading: Avatar(pt.initials),
@@ -234,9 +255,11 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
-                app.assign(p.id, pt.id);
                 Navigator.pop(c);
-                snack(c, 'Assigned to ${pt.name}');
+                runAction(
+                  () => app.assign(p.id, pt.id),
+                  done: 'Assigned to ${pt.name}',
+                );
               },
             ),
         ],
@@ -253,6 +276,7 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
         ft = TextEditingController(text: '25');
     String cat = 'Weight Loss';
     String? err;
+    var saving = false;
     showModalBottomSheet(
       context: c,
       isScrollControlled: true,
@@ -336,17 +360,23 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
                 const SizedBox(height: 12),
                 ElevatedButton(
                   style: greenBtn(),
-                  onPressed: () {
+                  onPressed: saving ? null : () async {
                     final a = int.tryParse(cb.text) ?? 0,
                         b = int.tryParse(pr.text) ?? 0,
                         d = int.tryParse(ft.text) ?? 0;
-                    if (name.text.trim().isEmpty)
-                      return set(() => err = 'Name is required');
-                    if (a + b + d != 100)
-                      return set(() => err = 'Macros must sum to 100%');
-                    app.addProtocol(
+                    if (name.text.trim().isEmpty) {
+                      set(() => err = 'Name is required');
+                      return;
+                    }
+                    if (a + b + d != 100) {
+                      set(() => err = 'Macros must sum to 100%');
+                      return;
+                    }
+                    set(() => saving = true);
+                    final created = await runAction(
+                      () => app.addProtocol(
                       Protocol(
-                        id: DateTime.now().millisecondsSinceEpoch,
+                        id: 0, // the backend assigns the real id
                         name: name.text.trim(),
                         kcal: int.tryParse(kcal.text) ?? 2000,
                         carb: a,
@@ -356,9 +386,12 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
                         badge: 'Custom',
                         desc: desc.text.isEmpty ? 'Custom protocol' : desc.text,
                       ),
+                      ),
+                      done: 'Protocol created',
                     );
-                    Navigator.pop(ctx);
-                    snack(c, 'Protocol created');
+                    if (!ctx.mounted) return;
+                    set(() => saving = false);
+                    if (created) Navigator.pop(ctx);
                   },
                   child: const Text('Create'),
                 ),

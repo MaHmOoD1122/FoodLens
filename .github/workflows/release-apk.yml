@@ -1,0 +1,51 @@
+# Builds the Android app and publishes it as a GitHub release.
+# Run it by pushing a version tag:  git tag v1.0.0 && git push origin v1.0.0
+name: Release APK
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  # Public HTTPS address of the backend. Change this before every release
+  # if the address has changed.
+  API_URL: https://broad-figure-alot-log.trycloudflare.com
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the backend address
+        run: |
+          case "$API_URL" in
+            *CHANGE-ME*) echo "::error::Set API_URL in release-apk.yml first"; exit 1 ;;
+            https://*) ;;
+            *) echo "::error::API_URL must start with https://"; exit 1 ;;
+          esac
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release --dart-define=API_URL=$API_URL
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk FoodLens.apk
+          gh release create "$GITHUB_REF_NAME" FoodLens.apk \
+            --title "FoodLens $GITHUB_REF_NAME" \
+            --notes "Download FoodLens.apk and open it on an Android phone."

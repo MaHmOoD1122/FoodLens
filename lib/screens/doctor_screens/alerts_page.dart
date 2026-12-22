@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../load_widgets.dart';
 import '../../state.dart';
 import '../../theme.dart';
 import 'targets_sheet.dart';
 
 class AlertsPage extends StatefulWidget {
-  final AlertsRepository? repository;
-
-  const AlertsPage({super.key, this.repository});
+  const AlertsPage({super.key});
 
   @override
   State<AlertsPage> createState() => _AlertsPageState();
@@ -16,15 +15,6 @@ class AlertsPage extends StatefulWidget {
 
 class _AlertsPageState extends State<AlertsPage> {
   String filter = 'all';
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.repository != null) {
-      app.configureAlertsRepository(widget.repository!, mock: false);
-    }
-    app.syncAlertsFromSource();
-  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -35,7 +25,10 @@ class _AlertsPageState extends State<AlertsPage> {
       final list = open
           .where((a) => filter == 'all' || a.type == filter)
           .toList();
-      return ListView(
+      return RefreshIndicator(
+        onRefresh: app.loadDoctorData,
+        child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
         children: [
           DocHeader(app.doctorName),
@@ -79,12 +72,19 @@ class _AlertsPageState extends State<AlertsPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (list.isEmpty)
+                if (app.doctorError != null)
+                  ErrorBanner(
+                    message: app.doctorError!,
+                    onRetry: app.loadDoctorData,
+                  )
+                else if (list.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(30),
                     child: Center(
                       child: Text(
-                        '🎉 No unresolved alerts.',
+                        app.doctorLoading
+                            ? 'Loading alerts...'
+                            : '🎉 No unresolved alerts.',
                         style: ts(14, color: C.sub),
                       ),
                     ),
@@ -94,12 +94,13 @@ class _AlertsPageState extends State<AlertsPage> {
             ),
           ),
         ],
+        ),
       );
     },
   );
 
   Widget _card(BuildContext c, AlertItem a) {
-    final p = app.alertPatient(a.pid);
+    final p = app.alertPatient(a);
     final al = a.type == 'allergy';
     final col = al ? C.red : C.amberDark;
     return AppCard(
@@ -207,10 +208,8 @@ class _AlertsPageState extends State<AlertsPage> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: () {
-                app.resolve(a.id);
-                snack(c, 'Alert resolved');
-              },
+              onPressed: () =>
+                  runAction(() => app.resolve(a.id), done: 'Alert resolved'),
               icon: const Icon(Icons.check, size: 16),
               label: const Text('Mark resolved'),
             ),

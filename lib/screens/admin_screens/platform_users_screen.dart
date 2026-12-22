@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../load_widgets.dart';
 import '../../models.dart';
+import '../../services/api_service.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
 
@@ -61,9 +63,19 @@ class _PlatformUsersScreenState extends State<PlatformUsersScreen> {
                 return matchesChip && matchesQuery;
               }).toList();
 
-              return ListView(
+              return RefreshIndicator(
+                onRefresh: LocalAuthService.instance.refreshAdminData,
+                child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
+                  if (snapshot.hasError)
+                    ErrorBanner(
+                      message: apiErrorText(snapshot.error!),
+                      onRetry: LocalAuthService.instance.refreshAdminData,
+                    )
+                  else if (!snapshot.hasData)
+                    const LinearProgressIndicator(minHeight: 2),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -232,6 +244,7 @@ class _PlatformUsersScreenState extends State<PlatformUsersScreen> {
                     if (i != filtered.length - 1) const SizedBox(height: 12),
                   ],
                 ],
+                ),
               );
             },
           );

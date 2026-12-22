@@ -1,58 +1,80 @@
-import 'dart:convert';
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models.dart';
 import '../screens/admin_screens/admin_shell.dart';
 import '../screens/doctor_screens/doctor_shell.dart';
 import '../screens/user_screens/main_tabs.dart';
+import 'api_service.dart';
 
+final appNavigatorKey = GlobalKey<NavigatorState>();
+final appMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
+/// Login, registration and account management, backed by the API.
 class LocalAuthService extends ChangeNotifier {
-  LocalAuthService._();
+  LocalAuthService._() {
+    _api.onSessionEnded = _handleSessionEnded;
+  }
   static final LocalAuthService instance = LocalAuthService._();
 
-  AppUser? currentUser;
-  List<Map<String, dynamic>>? _usersCache;
+  final ApiService _api = ApiService.instance;
 
-  Future<List<Map<String, dynamic>>> _loadUsers() async {
-    if (_usersCache != null) return _usersCache!;
+  AppUser? currentUser;
+
+  // Admin lists, kept until something changes so typing in a search box does
+  // not send a request for every letter.
+  Future<List<AppUser>>? _doctors;
+  Future<List<AppUser>>? _patients;
+
+  AppUser _setUser(Map<String, dynamic> json) {
+    final user = AppUser.fromJson(
+      Map<String, dynamic>.from(json['user'] as Map),
+    );
+    currentUser = user;
+    notifyListeners();
+    return user;
+  }
+
+  Future<AppUser> _startSession(Map<String, dynamic> json) async {
+    _doctors = null;
+    _patients = null;
+    await _api.saveToken(json['token'] as String);
+    return _setUser(json);
+  }
+
+  /// Logs in again with the saved token. Returns null when there is none or
+  /// it is no longer valid. Throws when the server cannot be reached.
+  Future<AppUser?> restoreSession() async {
+    if (!await _api.hasToken()) return null;
     try {
-      final raw = await rootBundle.loadString('assets/data/mock_db.json');
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      _usersCache = (decoded['users'] as List? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('mock_db.json load fallback: $e');
-      }
-      _usersCache = [];
+      return _setUser(await _api.get('/api/auth/me'));
+    } on ApiException catch (e) {
+      if (e.sessionEnded) return null;
+      rethrow;
     }
-    return _usersCache!;
+  }
+
+  /// Reloads the profile, for example after a doctor changed the targets.
+  Future<void> refreshMe() async {
+    _setUser(await _api.get('/api/auth/me'));
   }
 
   Future<bool> isEmailTaken(String email) async {
-    final users = await _loadUsers();
-    final normalized = email.trim().toLowerCase();
-    return users.any(
-      (u) => ((u['email'] as String?) ?? '').toLowerCase() == normalized,
+    final json = await _api.get(
+      '/api/auth/check-email',
+      query: {'email': email.trim().toLowerCase()},
+      auth: false,
     );
+    return json['taken'] == true;
   }
 
-  Future<AppUser> registerUser(OnboardingData onboarding) async {
-    final users = await _loadUsers();
-    final newId = 'user-${DateTime.now().millisecondsSinceEpoch}';
-    final userMap = onboarding.toUserJson(newId);
-
-    users.add(userMap);
-
-    final created = AppUser.fromJson(userMap);
-    currentUser = created;
-    notifyListeners();
-    return created;
-  }
+  Future<AppUser> registerUser(OnboardingData onboarding) async =>
+      _startSession(
+        await _api.post(
+          '/api/auth/register',
+          body: onboarding.toRegisterJson(),
+          auth: false,
+        ),
+      );
 
   Future<AppUser> registerDoctor({
     required String fullName,
@@ -61,92 +83,124 @@ class LocalAuthService extends ChangeNotifier {
     required String specialty,
     required String org,
     required String licenseNumber,
-  }) async {
-    final users = await _loadUsers();
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final doctorMap = <String, dynamic>{
-      'id': 'doc-$now',
-      'fullName': fullName.trim(),
-      'email': email.trim().toLowerCase(),
-      'password': password,
-      'role': 'doctor',
-      'approvalStatus': 'pending',
-      'accountStatus': 'active',
-      'specialty': specialty.trim(),
-      'org': org.trim(),
-      'licenseNumber': licenseNumber.trim().toUpperCase(),
-      'clinicCode': null,
-    };
+  }) async => _startSession(
+    await _api.post(
+      '/api/auth/register-doctor',
+      body: {
+        'fullName': fullName.trim(),
+        'email': email.trim().toLowerCase(),
+        'password': password,
+        'specialty': specialty.trim(),
+        'org': org.trim(),
+        'licenseNumber': licenseNumber.trim().toUpperCase(),
+      },
+      auth: false,
+    ),
+  );
 
-    users.add(doctorMap);
-    final created = AppUser.fromJson(doctorMap);
-    currentUser = created;
-    notifyListeners();
-    return created;
+  /// Returns null when the email or password is wrong.
+  Future<AppUser?> login(String email, String password) async {
+    try {
+      return await _startSession(
+        await _api.post(
+          '/api/auth/login',
+          body: {'email': email.trim().toLowerCase(), 'password': password},
+          auth: false,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) return null;
+      rethrow;
+    }
   }
 
-  Future<AppUser?> login(String email, String password) async {
-    final users = await _loadUsers();
-    final normalizedEmail = email.trim().toLowerCase();
-
-    for (final u in users) {
-      final userEmail = ((u['email'] as String?) ?? '').toLowerCase();
-      if (userEmail == normalizedEmail && u['password'] == password) {
-        final loggedUser = AppUser.fromJson(u);
-        currentUser = loggedUser;
-        notifyListeners();
-        return loggedUser;
-      }
+  /// Returns null when no approved doctor has this clinic code.
+  Future<Doctor?> findClinic(String code) async {
+    if (code.trim().isEmpty) return null;
+    try {
+      final json = await _api.get(
+        '/api/users/clinics/lookup',
+        query: {'code': code.trim().toUpperCase()},
+        auth: false,
+      );
+      return Doctor.fromJson(Map<String, dynamic>.from(json['doctor'] as Map));
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
     }
-    return null;
+  }
+
+  // ───────────── Admin ─────────────
+
+  Future<List<AppUser>> _fetchUsers(
+    String path,
+    String key, [
+    Map<String, String>? query,
+  ]) async {
+    final json = await _api.get(path, query: query);
+    return [
+      for (final raw in json[key] as List? ?? const [])
+        AppUser.fromJson(Map<String, dynamic>.from(raw as Map)),
+    ];
   }
 
   Future<List<AppUser>> getDoctorsByApproval(String status) async {
-    final users = await _loadUsers();
-    return users
-        .map(AppUser.fromJson)
-        .where((u) => u.isDoctor && u.approvalStatus == status)
-        .toList();
+    final doctors = await (_doctors ??= _fetchUsers(
+      '/api/admin/doctors',
+      'doctors',
+      {'approvalStatus': 'all'},
+    ));
+    return doctors.where((u) => u.approvalStatus == status).toList();
   }
 
-  Future<List<AppUser>> getPatients() async {
-    final users = await _loadUsers();
-    return users.map(AppUser.fromJson).where((u) => u.isUser).toList();
-  }
+  Future<List<AppUser>> getPatients() =>
+      _patients ??= _fetchUsers('/api/admin/users', 'users');
 
-  Future<void> approveDoctor(String doctorId) async {
-    final users = await _loadUsers();
-    for (final u in users) {
-      if (u['id'] == doctorId) {
-        u['approvalStatus'] = 'approved';
-        u['accountStatus'] = 'active';
-        u['clinicCode'] ??= 'DOC-${1000 + (doctorId.hashCode.abs() % 8999)}';
-        break;
-      }
-    }
+  /// Drops the cached admin lists so the screens load them again.
+  Future<void> refreshAdminData() async {
+    _doctors = null;
+    _patients = null;
     notifyListeners();
   }
 
-  Future<void> rejectDoctor(String doctorId) async {
-    final users = await _loadUsers();
-    for (final u in users) {
-      if (u['id'] == doctorId) {
-        u['approvalStatus'] = 'rejected';
-        break;
-      }
+  Future<void> _adminAction(Future<Object?> Function() action) async {
+    try {
+      await action();
+      await refreshAdminData();
+    } on ApiException catch (e) {
+      if (!e.sessionEnded) showMessage(e.message);
     }
-    notifyListeners();
   }
 
-  Future<void> toggleSuspendUser(String userId) async {
-    final users = await _loadUsers();
-    for (final u in users) {
-      if (u['id'] == userId) {
-        final current = (u['accountStatus'] as String?) ?? 'active';
-        u['accountStatus'] = current == 'suspended' ? 'active' : 'suspended';
-        break;
-      }
-    }
+  Future<void> approveDoctor(String doctorId) =>
+      _adminAction(() => _api.patch('/api/admin/doctors/$doctorId/approve'));
+
+  Future<void> rejectDoctor(String doctorId) =>
+      _adminAction(() => _api.patch('/api/admin/doctors/$doctorId/reject'));
+
+  Future<void> toggleSuspendUser(String userId) => _adminAction(
+    () => _api.patch('/api/admin/users/$userId/toggle-suspend'),
+  );
+
+  void showMessage(String message) {
+    appMessengerKey.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _handleSessionEnded(String message) {
+    _clearUser();
+    appNavigatorKey.currentState?.pushNamedAndRemoveUntil(
+      '/login',
+      (_) => false,
+    );
+    showMessage(message);
+  }
+
+  void _clearUser() {
+    currentUser = null;
+    _doctors = null;
+    _patients = null;
     notifyListeners();
   }
 
@@ -155,7 +209,7 @@ class LocalAuthService extends ChangeNotifier {
       return const AdminShell();
     }
     if (user.isDoctor) {
-      if (user.isPendingDoctor) {
+      if (!user.isApprovedDoctor) {
         return const _PendingDoctorScreen();
       }
       return const Shell();
@@ -163,9 +217,9 @@ class LocalAuthService extends ChangeNotifier {
     return const MainTabsScreen(initialIndex: 0);
   }
 
-  void logout() {
-    currentUser = null;
-    notifyListeners();
+  Future<void> logout() async {
+    _clearUser();
+    await _api.clearToken();
   }
 }
 
@@ -175,6 +229,7 @@ class _PendingDoctorScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final doctor = LocalAuthService.instance.currentUser;
+    final rejected = doctor?.approvalStatus == 'rejected';
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -184,14 +239,19 @@ class _PendingDoctorScreen extends StatelessWidget {
             children: [
               const Icon(Icons.hourglass_top_rounded, size: 56),
               const SizedBox(height: 16),
-              const Text(
-                'License Verification Pending',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              Text(
+                rejected
+                    ? 'Application Not Approved'
+                    : 'License Verification Pending',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
               Text(
-                'Hello ${doctor?.fullName ?? 'Doctor'}, your clinician account is waiting for admin review.',
+                'Hello ${doctor?.fullName ?? 'Doctor'}, ${rejected ? 'your clinician application was not approved. Please contact support.' : 'your clinician account is waiting for admin review.'}',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),

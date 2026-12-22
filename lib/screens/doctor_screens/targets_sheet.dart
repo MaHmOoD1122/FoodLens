@@ -36,8 +36,12 @@ class _TargetsSheetState extends State<TargetsSheet> {
   bool get ok => diff.abs() <= 30;
   int pct(int kcal) => total == 0 ? 0 : (kcal / total * 100).round();
 
-  void publish() {
-    app.publishTargets(
+  bool _saving = false;
+
+  Future<void> publish() async {
+    setState(() => _saving = true);
+    final saved = await runAction(
+      () => app.publishTargets(
       p.id,
       ceiling: ceiling,
       protein: protein,
@@ -45,9 +49,18 @@ class _TargetsSheetState extends State<TargetsSheet> {
       fat: fat,
       note: note.text,
       gate: gate,
+      ),
+      done: "✓ Published to ${p.name}'s app",
     );
-    Navigator.pop(context);
-    snack(context, '✓ Published to ${p.name}\'s app');
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (saved) Navigator.pop(context);
+  }
+
+  @override
+  void dispose() {
+    note.dispose();
+    super.dispose();
   }
 
   @override
@@ -125,7 +138,7 @@ class _TargetsSheetState extends State<TargetsSheet> {
                 ],
               ),
               Slider(
-                value: ceiling.toDouble(),
+                value: ceiling.clamp(1200, 3500).toDouble(),
                 min: 1200,
                 max: 3500,
                 divisions: 46,
@@ -246,9 +259,9 @@ class _TargetsSheetState extends State<TargetsSheet> {
             Expanded(
               flex: 2,
               child: ElevatedButton(
-                onPressed: publish,
+                onPressed: _saving ? null : publish,
                 style: greenBtn(),
-                child: const Text('Publish to Patient App'),
+                child: Text(_saving ? 'Publishing...' : 'Publish to Patient App'),
               ),
             ),
           ],

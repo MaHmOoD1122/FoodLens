@@ -1,6 +1,12 @@
-import 'dart:convert';
+import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
+import 'api_service.dart';
+
+List<String> _strings(Object? value) =>
+    (value as List? ?? const []).map((e) => e.toString()).toList();
+
+int _int(Object? value, [int fallback = 0]) =>
+    (value as num?)?.round() ?? fallback;
 
 class ScannedMealData {
   const ScannedMealData({
@@ -8,7 +14,6 @@ class ScannedMealData {
     required this.dishName,
     required this.mealName,
     required this.mealType,
-    required this.imageAsset,
     required this.matchPercent,
     required this.accuracy,
     required this.portionGrams,
@@ -16,7 +21,8 @@ class ScannedMealData {
     required this.proteinG,
     required this.carbsG,
     required this.fatsG,
-    required this.ingredients,
+    required this.typicalAllergens,
+    required this.isNutritionEstimate,
     required this.insight,
   });
 
@@ -24,7 +30,8 @@ class ScannedMealData {
   final String dishName;
   final String mealName;
   final String mealType;
-  final String imageAsset;
+
+  /// AI confidence in percent. 0 means the food was picked from the search.
   final double matchPercent;
   final int accuracy;
   final int portionGrams;
@@ -32,29 +39,38 @@ class ScannedMealData {
   final int proteinG;
   final int carbsG;
   final int fatsG;
-  final List<String> ingredients;
+  final List<String> typicalAllergens;
+  final bool isNutritionEstimate;
   final String insight;
 
   factory ScannedMealData.fromJson(Map<String, dynamic> json) {
+    final name =
+        (json['dishName'] ?? json['name'] ?? 'Unknown Dish') as String;
+    final parts = [
+      json['mayContainText'] as String? ?? '',
+      if (json['isNutritionEstimate'] == true)
+        'Nutrition values are standard-serving estimates.',
+    ].where((s) => s.isNotEmpty);
     return ScannedMealData(
-      id: json['id'] as String? ?? '',
-      dishName: json['dishName'] as String? ?? 'Unknown Dish',
-      mealName: json['mealName'] as String? ?? 'Detected Meal',
+      id: (json['id'] ?? json['label'] ?? '').toString(),
+      dishName: name,
+      mealName: json['mealName'] as String? ?? name,
       mealType: json['mealType'] as String? ?? 'General Meal',
-      imageAsset: json['imageAsset'] as String? ?? '',
-      matchPercent: (json['matchPercent'] as num?)?.toDouble() ?? 90.0,
-      accuracy: (json['accuracy'] as num?)?.toInt() ?? 90,
-      portionGrams: (json['portionGrams'] as num?)?.toInt() ?? 250,
-      calories: (json['calories'] as num?)?.toInt() ?? 0,
-      proteinG: (json['proteinG'] as num?)?.toInt() ?? 0,
-      carbsG: (json['carbsG'] as num?)?.toInt() ?? 0,
-      fatsG: (json['fatsG'] as num?)?.toInt() ?? 0,
-      ingredients: List<String>.from(json['ingredients'] as List? ?? const []),
-      insight: json['insight'] as String? ?? '',
+      matchPercent: (json['matchPercent'] as num?)?.toDouble() ?? 0,
+      accuracy: _int(json['accuracy']),
+      portionGrams: _int(json['portionGrams'], 250),
+      calories: _int(json['calories']),
+      proteinG: _int(json['proteinG']),
+      carbsG: _int(json['carbsG']),
+      fatsG: _int(json['fatsG']),
+      typicalAllergens: _strings(json['typicalAllergens']),
+      isNutritionEstimate: json['isNutritionEstimate'] == true,
+      insight: parts.join(' '),
     );
   }
 }
 
+/// One dish, checked against the user's allergies by the backend.
 class ScanEvaluationResult {
   const ScanEvaluationResult({
     required this.meal,
@@ -71,137 +87,92 @@ class ScanEvaluationResult {
   bool get hasAllergyConflict => matchedAllergens.isNotEmpty;
 }
 
-class AllergenScanService {
-  static const String _assetPath = 'assets/data/scan_mock_db.json';
-  int _mockCursor = 0;
+/// The AI's top guesses for one photo. The user confirms one of them.
+class MealScanResult {
+  const MealScanResult({
+    required this.scanId,
+    required this.imageUrl,
+    required this.lowConfidence,
+    required this.disclaimer,
+    required this.candidates,
+  });
 
-  Future<Map<String, dynamic>> _loadDb() async {
-    final raw = await rootBundle.loadString(_assetPath);
-    return jsonDecode(raw) as Map<String, dynamic>;
+  final String scanId;
+  final String? imageUrl;
+  final bool lowConfidence;
+  final String disclaimer;
+  final List<ScanEvaluationResult> candidates;
+
+  factory MealScanResult.fromJson(Map<String, dynamic> json) {
+    final note = json['profileNote'] as String? ?? '';
+    return MealScanResult(
+      scanId: json['scanId'] as String? ?? '',
+      imageUrl: json['imageUrl'] as String?,
+      lowConfidence: json['lowConfidence'] == true,
+      disclaimer: json['disclaimer'] as String? ?? '',
+      candidates: [
+        for (final raw in json['predictions'] as List? ?? const [])
+          _candidate(Map<String, dynamic>.from(raw as Map), note),
+      ],
+    );
   }
 
-  ScanEvaluationResult _evaluateMealAgainstAllergies({
-    required ScannedMealData meal,
-    required List<String> userAllergies,
-    required String profileNote,
-    List<String> extraSearchableTexts = const [],
-  }) {
-    final matchedAllergens = <String>[];
-    final criticalIngredients = <String>[];
-    final searchableTexts = <String>[
-      ...meal.ingredients,
-      ...extraSearchableTexts,
-    ];
-
-    for (final allergy in userAllergies) {
-      final normalizedAllergy = allergy.trim().toLowerCase();
-      if (normalizedAllergy.isEmpty) continue;
-
-      bool allergyHit = false;
-      for (final itemText in searchableTexts) {
-        final normalizedText = itemText.toLowerCase();
-        if (normalizedText.contains(normalizedAllergy) ||
-            normalizedAllergy.contains(normalizedText)) {
-          allergyHit = true;
-          if (!criticalIngredients.contains(itemText)) {
-            criticalIngredients.add(itemText);
-          }
-        }
-      }
-
-      if (allergyHit && !matchedAllergens.contains(allergy)) {
-        matchedAllergens.add(allergy);
-      }
-    }
-
+  static ScanEvaluationResult _candidate(
+    Map<String, dynamic> json,
+    String note,
+  ) {
+    final meal = ScannedMealData.fromJson(json);
     return ScanEvaluationResult(
       meal: meal,
-      matchedAllergens: matchedAllergens,
-      criticalIngredients: criticalIngredients,
-      profileNote: profileNote,
+      matchedAllergens: _strings(json['matchedAllergens']),
+      criticalIngredients: meal.typicalAllergens,
+      profileNote: note,
     );
   }
+}
 
-  Future<ScanEvaluationResult> evaluateScan({String? imagePath}) async {
-    final decoded = await _loadDb();
+class AllergenScanService {
+  AllergenScanService({ApiService? api}) : _api = api ?? ApiService.instance;
 
-    final profile = decoded['userProfile'] as Map<String, dynamic>? ?? {};
-    final userAllergies = List<String>.from(
-      profile['allergies'] as List? ?? const [],
-    );
-    final profileNote =
-        profile['profileNote'] as String? ?? 'Allergy Profile Active';
+  final ApiService _api;
 
-    final mealsJson = decoded['scanResults'] as List? ?? const [];
-    final meals = mealsJson
-        .map((e) => ScannedMealData.fromJson(e as Map<String, dynamic>))
-        .toList();
-
-    final selectedMeal = meals[_mockCursor % meals.length];
-    _mockCursor++;
-
-    return _evaluateMealAgainstAllergies(
-      meal: selectedMeal,
-      userAllergies: userAllergies,
-      profileNote: profileNote,
-    );
+  /// Sends the photo to the backend, which asks the AI model.
+  Future<MealScanResult> evaluateScan(Uint8List imageBytes) async {
+    final json = await _api.uploadImage('/api/ai/analyze-meal', imageBytes);
+    final result = MealScanResult.fromJson(json);
+    if (result.candidates.isEmpty) {
+      throw const ApiException(503, 'No dish was recognized in this photo.');
+    }
+    return result;
   }
 
+  /// Checks a food that was picked from the search list.
   Future<ScanEvaluationResult> evaluateCustomFood({
     required String name,
     required int calories,
-    List<String> ingredients = const [],
-    String mealType = 'Searched Item',
-    String imageAsset = 'assets/images/grilled_salmon_salad.png',
+    String? label,
+    int portionGrams = 250,
   }) async {
-    final decoded = await _loadDb();
-
-    final profile = decoded['userProfile'] as Map<String, dynamic>? ?? {};
-    final userAllergies = List<String>.from(
-      profile['allergies'] as List? ?? const [],
+    final json = await _api.post(
+      '/api/ai/evaluate-food',
+      body: {
+        'name': name,
+        'calories': calories,
+        'portionGrams': portionGrams,
+        if (label != null) 'label': label,
+      },
     );
-    final profileNote =
-        profile['profileNote'] as String? ?? 'Allergy Profile Active';
-
-    final mealsJson = decoded['scanResults'] as List? ?? const [];
-    final meals = mealsJson
-        .map((e) => ScannedMealData.fromJson(e as Map<String, dynamic>))
-        .toList();
-
-    ScannedMealData? existingMatch;
-    for (final m in meals) {
-      if (m.dishName.toLowerCase() == name.trim().toLowerCase() ||
-          m.mealName.toLowerCase() == name.trim().toLowerCase()) {
-        existingMatch = m;
-        break;
-      }
-    }
-
-    final targetMeal =
-        existingMatch ??
-        ScannedMealData(
-          id: 'search_${name.hashCode}',
-          dishName: name,
-          mealName: name,
-          mealType: mealType,
-          imageAsset: imageAsset,
-          matchPercent: 95.0,
-          accuracy: 95,
-          portionGrams: 250,
-          calories: calories,
-          proteinG: (calories * 0.20 / 4).round(),
-          carbsG: (calories * 0.45 / 4).round(),
-          fatsG: (calories * 0.35 / 9).round(),
-          ingredients: ingredients.isNotEmpty ? ingredients : [name],
-          insight:
-              'Estimated nutritional breakdown based on selected search item.',
-        );
-
-    return _evaluateMealAgainstAllergies(
-      meal: targetMeal,
-      userAllergies: userAllergies,
-      profileNote: profileNote,
-      extraSearchableTexts: [targetMeal.dishName, targetMeal.mealName],
+    final meal = ScannedMealData.fromJson(
+      Map<String, dynamic>.from(json['meal'] as Map? ?? const {}),
+    );
+    final triggers = _strings(json['matchedTriggers']);
+    return ScanEvaluationResult(
+      meal: meal,
+      matchedAllergens: _strings(json['matchedAllergens']),
+      criticalIngredients: triggers.isNotEmpty
+          ? triggers
+          : meal.typicalAllergens,
+      profileNote: json['profileNote'] as String? ?? '',
     );
   }
 }

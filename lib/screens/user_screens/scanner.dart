@@ -1,15 +1,17 @@
-import 'dart:io';
-
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../load_widgets.dart';
 import '../../services/allergen_scan_service.dart';
+import '../../services/api_service.dart';
+import '../../state.dart';
 import '../../theme.dart';
 import 'allergy_alert_screen.dart';
 import 'analysis_screen.dart';
+import 'dish_confirm_sheet.dart';
 import 'food_search.dart';
 
 class ScannerScreen extends StatefulWidget {
@@ -25,6 +27,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   String? _error;
   XFile? _picked;
   bool _isEvaluating = false;
+  bool _isLogging = false;
 
   final AllergenScanService _scanService = AllergenScanService();
 
@@ -99,88 +102,158 @@ class _ScannerScreenState extends State<ScannerScreen>
     if (_isEvaluating) return;
     final picked = _picked;
     if (picked != null) {
-      await _onImage(picked.path);
+      await _onImage(picked);
       return;
     }
     final c = _cam;
     if (c == null || !c.value.isInitialized || c.value.isTakingPicture) return;
     HapticFeedback.mediumImpact();
-    final file = await c.takePicture();
+    final XFile file;
+    try {
+      file = await c.takePicture();
+    } on CameraException catch (_) {
+      if (mounted) _snack('Could not take the photo. Please try again.');
+      return;
+    }
     if (!mounted) return;
-    await _onImage(file.path);
+    await _onImage(file);
   }
 
-  Future<void> _onImage(String path) async {
+  Future<void> _onImage(XFile image) async {
     if (_isEvaluating) return;
     setState(() => _isEvaluating = true);
 
+    var searchInstead = false;
     try {
-      final result = await _scanService.evaluateScan(imagePath: path);
+      final result = await _scanService.evaluateScan(await image.readAsBytes());
       if (!mounted) return;
 
-      final meal = result.meal;
-      final effectiveImage = _picked != null ? _picked!.path : meal.imageAsset;
+      final choice = await showModalBottomSheet<DishChoice>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => DishConfirmSheet(result: result),
+      );
+      if (choice == null || !mounted) return;
 
-      if (result.hasAllergyConflict) {
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AllergyAlertScreen(
-              imageAsset: meal.imageAsset,
-              dishName: meal.dishName,
-              matchPercent: meal.matchPercent,
-              allergenTag: result.matchedAllergens.first,
-              allergenNames: result.matchedAllergens.join(' & '),
-              ingredients: result.criticalIngredients.isNotEmpty
-                  ? result.criticalIngredients
-                  : meal.ingredients,
-              mealName: meal.mealName,
-              mealType: meal.mealType,
-              calories: meal.calories,
-              protein: meal.proteinG,
-              carbs: meal.carbsG,
-              fat: meal.fatsG,
-              accuracy: meal.accuracy,
-              profileNote: result.profileNote,
-              onRescan: () {
-                Navigator.of(context).pop();
-                setState(() => _picked = null);
-              },
-              onLogAnyway: () {
-                Navigator.of(context).pop();
-                _snack('${meal.mealName} logged with allergy warning');
-              },
-            ),
-          ),
-        );
+      final dish = choice.dish;
+      if (dish == null) {
+        searchInstead = true;
       } else {
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AnalysisScreen(
-              imageAsset: effectiveImage,
-              dishName: meal.dishName,
-              matchPercent: meal.matchPercent.round(),
-              calories: meal.calories,
-              portionGrams: meal.portionGrams,
-              proteinG: meal.proteinG,
-              carbsG: meal.carbsG,
-              fatsG: meal.fatsG,
-              insight: meal.insight,
-              onRetake: () {
-                Navigator.of(context).pop();
-                setState(() => _picked = null);
-              },
-              onLog: () {
-                Navigator.of(context).pop();
-                _snack('${meal.dishName} logged to diary');
-              },
-            ),
-          ),
+        await _showResult(
+          dish,
+          photoPath: image.path,
+          scanId: result.scanId,
+          imageUrl: result.imageUrl,
         );
       }
-    } catch (_) {
-      if (mounted) _snack('Could not evaluate food scan');
+    } catch (e) {
+      if (mounted) _snack(apiErrorText(e));
     } finally {
       if (mounted) setState(() => _isEvaluating = false);
+    }
+    if (searchInstead && mounted) await _openSearch();
+  }
+
+  /// Opens the allergy warning or the nutrition analysis for a chosen dish.
+  Future<void> _showResult(
+    ScanEvaluationResult result, {
+    String photoPath = '',
+    String? scanId,
+    String? imageUrl,
+  }) {
+    final meal = result.meal;
+    void retake() {
+      Navigator.of(context).pop();
+      setState(() => _picked = null);
+    }
+
+    Future<void> log() => _logMeal(result, scanId: scanId, imageUrl: imageUrl);
+
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => result.hasAllergyConflict
+            ? AllergyAlertScreen(
+                imageAsset: photoPath,
+                dishName: meal.dishName,
+                matchPercent: meal.matchPercent,
+                allergenTag: result.matchedAllergens.first,
+                allergenNames: result.matchedAllergens.join(' & '),
+                ingredients: result.criticalIngredients,
+                mealName: meal.mealName,
+                mealType: meal.mealType,
+                calories: meal.calories,
+                protein: meal.proteinG,
+                carbs: meal.carbsG,
+                fat: meal.fatsG,
+                accuracy: meal.accuracy,
+                profileNote: result.profileNote,
+                onRescan: retake,
+                onLogAnyway: log,
+              )
+            : AnalysisScreen(
+                imageAsset: photoPath,
+                dishName: meal.dishName,
+                matchPercent: meal.matchPercent.round(),
+                calories: meal.calories,
+                portionGrams: meal.portionGrams,
+                proteinG: meal.proteinG,
+                carbsG: meal.carbsG,
+                fatsG: meal.fatsG,
+                insight: meal.insight,
+                onRetake: retake,
+                onLog: log,
+              ),
+      ),
+    );
+  }
+
+  Future<void> _logMeal(
+    ScanEvaluationResult result, {
+    String? scanId,
+    String? imageUrl,
+  }) async {
+    if (_isLogging) return;
+    _isLogging = true;
+    final navigator = Navigator.of(context);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: Center(child: CircularProgressIndicator()),
+      ),
+    );
+    final meal = result.meal;
+    try {
+      await app.logMealForCurrentUser(
+        title: meal.dishName,
+        mealType: meal.mealType,
+        grams: meal.portionGrams,
+        kcal: meal.calories,
+        proteinG: meal.proteinG,
+        carbsG: meal.carbsG,
+        fatsG: meal.fatsG,
+        matchedAllergens: result.matchedAllergens,
+        imagePath: imageUrl,
+        scanId: scanId,
+      );
+      if (!mounted) return;
+      navigator.pop(); // progress dialog
+      navigator.pop(); // result screen
+      setState(() => _picked = null);
+      _snack(
+        result.hasAllergyConflict
+            ? '${meal.dishName} logged with allergy warning'
+            : '${meal.dishName} logged to diary',
+      );
+    } catch (e) {
+      // After a forced logout every screen is already gone.
+      if (!mounted || (e is ApiException && e.sessionEnded)) return;
+      navigator.pop(); // progress dialog only, so the user can try again
+      _snack(apiErrorText(e));
+    } finally {
+      _isLogging = false;
     }
   }
 
@@ -196,6 +269,8 @@ class _ScannerScreenState extends State<ScannerScreen>
     try {
       final f = await ImagePicker().pickImage(
         source: ImageSource.gallery,
+        maxWidth: 1280,
+        maxHeight: 1280,
         imageQuality: 90,
       );
       if (f != null && mounted) setState(() => _picked = f);
@@ -218,60 +293,13 @@ class _ScannerScreenState extends State<ScannerScreen>
       final result = await _scanService.evaluateCustomFood(
         name: food.name,
         calories: food.kcal,
+        label: food.label,
+        portionGrams: food.portionGrams,
       );
       if (!mounted) return;
-
-      final meal = result.meal;
-      if (result.hasAllergyConflict) {
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AllergyAlertScreen(
-              imageAsset: meal.imageAsset,
-              dishName: meal.dishName,
-              matchPercent: meal.matchPercent,
-              allergenTag: result.matchedAllergens.first,
-              allergenNames: result.matchedAllergens.join(' & '),
-              ingredients: result.criticalIngredients.isNotEmpty
-                  ? result.criticalIngredients
-                  : meal.ingredients,
-              mealName: meal.mealName,
-              mealType: meal.mealType,
-              calories: meal.calories,
-              protein: meal.proteinG,
-              carbs: meal.carbsG,
-              fat: meal.fatsG,
-              accuracy: meal.accuracy,
-              profileNote: result.profileNote,
-              onRescan: () => Navigator.of(context).pop(),
-              onLogAnyway: () {
-                Navigator.of(context).pop();
-                _snack('${meal.mealName} logged with allergy warning');
-              },
-            ),
-          ),
-        );
-      } else {
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AnalysisScreen(
-              imageAsset: meal.imageAsset,
-              dishName: meal.dishName,
-              matchPercent: meal.matchPercent.round(),
-              calories: meal.calories,
-              portionGrams: meal.portionGrams,
-              proteinG: meal.proteinG,
-              carbsG: meal.carbsG,
-              fatsG: meal.fatsG,
-              insight: meal.insight,
-              onRetake: () => Navigator.of(context).pop(),
-              onLog: () {
-                Navigator.of(context).pop();
-                _snack('${meal.dishName} logged to diary');
-              },
-            ),
-          ),
-        );
-      }
+      await _showResult(result);
+    } catch (e) {
+      if (mounted) _snack(apiErrorText(e));
     } finally {
       if (mounted) setState(() => _isEvaluating = false);
     }
@@ -280,11 +308,11 @@ class _ScannerScreenState extends State<ScannerScreen>
   Widget _preview() {
     final picked = _picked;
     if (picked != null) {
-      return Image.file(
-        File(picked.path),
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: double.infinity,
+      return SizedBox.expand(
+        child: MealPhoto(
+          path: picked.path,
+          fallback: const ColoredBox(color: Color(0xFF0F1B2D)),
+        ),
       );
     }
     final c = _cam;
@@ -488,7 +516,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          'Auto-recognizing ingredients & macros',
+                          'Recognizes the dish and estimates its macros',
                           textAlign: TextAlign.center,
                           style: ts(11, color: Colors.white70),
                         ),

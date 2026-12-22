@@ -8,7 +8,7 @@ class DoctorProfilePage extends StatelessWidget {
   const DoctorProfilePage({super.key});
 
   Future<void> _handleLogout(BuildContext context) async {
-    LocalAuthService.instance.logout();
+    await LocalAuthService.instance.logout();
     if (!context.mounted) return;
     Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
   }
@@ -31,12 +31,12 @@ class DoctorProfilePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final doc = LocalAuthService.instance.currentUser;
-    final fullName = doc?.fullName ?? 'Dr. David Vance, MS, RD';
-    final email = doc?.email ?? 'doctor@foodlens.com';
-    final specialty = doc?.specialty ?? 'Clinical Dietetics & Metabolism';
+    final fullName = doc?.fullName ?? 'Doctor';
+    final email = doc?.email ?? '';
+    final specialty = doc?.specialty ?? '-';
     final clinic =
-        doc?.org ?? 'Metropolitan Clinical Nutrition & Allergy Center';
-    final clinicCode = doc?.clinicCode ?? 'DOC-8849';
+        doc?.org ?? '-';
+    final clinicCode = doc?.clinicCode ?? '-';
     final initials = _buildInitials(fullName);
 
     return ListView(
