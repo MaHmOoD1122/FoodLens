@@ -216,6 +216,8 @@ class ApiService {
       request.headers['Authorization'] = 'Bearer $usedToken';
     }
     request.headers['Accept'] = 'application/json';
+    // Skips the notice page that free ngrok addresses show to browsers.
+    request.headers['ngrok-skip-browser-warning'] = '1';
 
     final http.Response response;
     try {

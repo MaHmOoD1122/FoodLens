@@ -135,3 +135,11 @@ lib/
    ```bash
    flutter run
    ```
+
+---
+
+## Download the App
+
+**[⬇️ Download FoodLens for Android (APK)](https://github.com/MaHmOoD1122/FoodLens/releases/latest/download/FoodLens.apk)**
+
+The download starts as soon as you tap the link. Open the file on your phone and allow the installation when Android asks.

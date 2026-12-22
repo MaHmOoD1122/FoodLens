@@ -12,7 +12,7 @@ permissions:
 env:
   # Public HTTPS address of the backend. Change this before every release
   # if the address has changed.
-  API_URL: https://broad-figure-alot-log.trycloudflare.com
+  API_URL: https://nursery-owl-undercook.ngrok-free.dev
 
 jobs:
   build:
