@@ -6,7 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../config/supabase_config.dart';
+import '../../repositories/doctor_repository.dart';
+import '../../services/ai_scan_service.dart';
 import '../../services/allergen_scan_service.dart';
+import '../../services/local_auth_service.dart';
+import '../../state.dart';
 import '../../theme.dart';
 import 'allergy_alert_screen.dart';
 import 'analysis_screen.dart';
@@ -110,6 +115,126 @@ class _ScannerScreenState extends State<ScannerScreen>
     await _onImage(file.path);
   }
 
+  Future<void> _persistMealLog(
+    ScanEvaluationResult result, {
+    required bool allergyWarning,
+  }) async {
+    final meal = result.meal;
+    await app.logMealForCurrentUser(
+      title: meal.mealName,
+      mealType: meal.mealType,
+      mealId: meal.mealId,
+      scanId: result.scanId,
+      grams: meal.portionGrams,
+      kcal: meal.calories,
+      proteinG: meal.proteinG,
+      carbsG: meal.carbsG,
+      fatsG: meal.fatsG,
+      hasAllergyWarning: allergyWarning,
+      imagePath: meal.imageAsset.isNotEmpty ? meal.imageAsset : null,
+    );
+
+    // Notify connected doctor if user logs a meal with an allergy conflict.
+    if (allergyWarning) {
+      final userId = LocalAuthService.instance.currentUser?.id;
+      if (userId != null) {
+        try {
+          final doc = await DoctorRepository().getMyActiveDoctor();
+          if (doc != null) {
+            await DoctorRepository().createPatientAlert(
+              patientId: userId,
+              doctorId: doc.doctorId,
+              scanId: result.scanId,
+              alertType: 'allergy',
+              title: 'ALLERGEN LOGGED: ${result.matchedAllergens.join(', ')}',
+              detail:
+                  'Patient logged "${meal.mealName}" containing flagged allergens: ${result.matchedAllergens.join(', ')}.',
+            );
+          }
+        } catch (_) {
+          // Non-blocking alert creation
+        }
+      }
+    }
+  }
+
+  Future<void> _presentResult(ScanEvaluationResult result,
+      {String? overrideImage}) async {
+    final meal = result.meal;
+    final effectiveImage = overrideImage ?? meal.imageAsset;
+
+    if (result.hasAllergyConflict) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => AllergyAlertScreen(
+            imageAsset: meal.imageAsset,
+            dishName: meal.dishName,
+            matchPercent: meal.matchPercent ?? 0,
+            allergenTag: result.matchedAllergens.first,
+            allergenNames: result.matchedAllergens.join(' & '),
+            ingredients: result.criticalIngredients.isNotEmpty
+                ? result.criticalIngredients
+                : meal.ingredients,
+            mealName: meal.mealName,
+            mealType: meal.mealType,
+            calories: meal.calories ?? 0,
+            protein: meal.proteinG ?? 0,
+            carbs: meal.carbsG ?? 0,
+            fat: meal.fatsG ?? 0,
+            accuracy: meal.accuracy ?? 0,
+            profileNote: result.profileNote,
+            onRescan: () {
+              Navigator.of(context).pop();
+              setState(() => _picked = null);
+            },
+            onLogAnyway: () async {
+              try {
+                await _persistMealLog(result, allergyWarning: true);
+                if (!mounted) return;
+                Navigator.of(context).pop();
+                _snack('${meal.mealName} logged with allergy warning');
+              } catch (e) {
+                if (!mounted) return;
+                _snack(SupabaseConfig.formatError(e));
+              }
+            },
+          ),
+        ),
+      );
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => AnalysisScreen(
+            imageAsset: effectiveImage,
+            dishName: meal.dishName,
+            matchPercent: (meal.matchPercent ?? 0).round(),
+            calories: meal.calories ?? 0,
+            portionGrams: meal.portionGrams ?? 0,
+            proteinG: meal.proteinG ?? 0,
+            carbsG: meal.carbsG ?? 0,
+            fatsG: meal.fatsG ?? 0,
+            insight: meal.insight,
+            onRetake: () {
+              Navigator.of(context).pop();
+              setState(() => _picked = null);
+            },
+            onLog: () async {
+              try {
+                await _persistMealLog(result, allergyWarning: false);
+                if (!mounted) return;
+                Navigator.of(context).pop();
+                _snack('${meal.dishName} logged to diary');
+              } catch (e) {
+                if (!mounted) return;
+                _snack(SupabaseConfig.formatError(e));
+              }
+            },
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _onImage(String path) async {
     if (_isEvaluating) return;
     setState(() => _isEvaluating = true);
@@ -117,68 +242,14 @@ class _ScannerScreenState extends State<ScannerScreen>
     try {
       final result = await _scanService.evaluateScan(imagePath: path);
       if (!mounted) return;
-
-      final meal = result.meal;
-      final effectiveImage = _picked != null ? _picked!.path : meal.imageAsset;
-
-      if (result.hasAllergyConflict) {
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AllergyAlertScreen(
-              imageAsset: meal.imageAsset,
-              dishName: meal.dishName,
-              matchPercent: meal.matchPercent,
-              allergenTag: result.matchedAllergens.first,
-              allergenNames: result.matchedAllergens.join(' & '),
-              ingredients: result.criticalIngredients.isNotEmpty
-                  ? result.criticalIngredients
-                  : meal.ingredients,
-              mealName: meal.mealName,
-              mealType: meal.mealType,
-              calories: meal.calories,
-              protein: meal.proteinG,
-              carbs: meal.carbsG,
-              fat: meal.fatsG,
-              accuracy: meal.accuracy,
-              profileNote: result.profileNote,
-              onRescan: () {
-                Navigator.of(context).pop();
-                setState(() => _picked = null);
-              },
-              onLogAnyway: () {
-                Navigator.of(context).pop();
-                _snack('${meal.mealName} logged with allergy warning');
-              },
-            ),
-          ),
-        );
-      } else {
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AnalysisScreen(
-              imageAsset: effectiveImage,
-              dishName: meal.dishName,
-              matchPercent: meal.matchPercent.round(),
-              calories: meal.calories,
-              portionGrams: meal.portionGrams,
-              proteinG: meal.proteinG,
-              carbsG: meal.carbsG,
-              fatsG: meal.fatsG,
-              insight: meal.insight,
-              onRetake: () {
-                Navigator.of(context).pop();
-                setState(() => _picked = null);
-              },
-              onLog: () {
-                Navigator.of(context).pop();
-                _snack('${meal.dishName} logged to diary');
-              },
-            ),
-          ),
-        );
-      }
-    } catch (_) {
-      if (mounted) _snack('Could not evaluate food scan');
+      await _presentResult(
+        result,
+        overrideImage: _picked != null ? _picked!.path : result.meal.imageAsset,
+      );
+    } on AiModelUnavailableException catch (e) {
+      if (mounted) _snack(e.message);
+    } catch (e) {
+      if (mounted) _snack(SupabaseConfig.formatError(e));
     } finally {
       if (mounted) setState(() => _isEvaluating = false);
     }
@@ -215,63 +286,24 @@ class _ScannerScreenState extends State<ScannerScreen>
 
     setState(() => _isEvaluating = true);
     try {
-      final result = await _scanService.evaluateCustomFood(
+      final result = await _scanService.evaluateMealFromDatabase(
         name: food.name,
+        mealId: food.mealId,
         calories: food.kcal,
+        portionGrams: food.portionGrams,
+        proteinG: food.proteinG,
+        carbsG: food.carbsG,
+        fatsG: food.fatsG,
+        knownAllergens: food.allergens,
+        ingredients: food.ingredients,
+        mealType: food.mealId != null ? 'Database Meal' : 'Food Item',
+        imageAsset: food.imagePath,
+        insight: food.insight,
       );
       if (!mounted) return;
-
-      final meal = result.meal;
-      if (result.hasAllergyConflict) {
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AllergyAlertScreen(
-              imageAsset: meal.imageAsset,
-              dishName: meal.dishName,
-              matchPercent: meal.matchPercent,
-              allergenTag: result.matchedAllergens.first,
-              allergenNames: result.matchedAllergens.join(' & '),
-              ingredients: result.criticalIngredients.isNotEmpty
-                  ? result.criticalIngredients
-                  : meal.ingredients,
-              mealName: meal.mealName,
-              mealType: meal.mealType,
-              calories: meal.calories,
-              protein: meal.proteinG,
-              carbs: meal.carbsG,
-              fat: meal.fatsG,
-              accuracy: meal.accuracy,
-              profileNote: result.profileNote,
-              onRescan: () => Navigator.of(context).pop(),
-              onLogAnyway: () {
-                Navigator.of(context).pop();
-                _snack('${meal.mealName} logged with allergy warning');
-              },
-            ),
-          ),
-        );
-      } else {
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AnalysisScreen(
-              imageAsset: meal.imageAsset,
-              dishName: meal.dishName,
-              matchPercent: meal.matchPercent.round(),
-              calories: meal.calories,
-              portionGrams: meal.portionGrams,
-              proteinG: meal.proteinG,
-              carbsG: meal.carbsG,
-              fatsG: meal.fatsG,
-              insight: meal.insight,
-              onRetake: () => Navigator.of(context).pop(),
-              onLog: () {
-                Navigator.of(context).pop();
-                _snack('${meal.dishName} logged to diary');
-              },
-            ),
-          ),
-        );
-      }
+      await _presentResult(result);
+    } catch (e) {
+      if (mounted) _snack(SupabaseConfig.formatError(e));
     } finally {
       if (mounted) setState(() => _isEvaluating = false);
     }

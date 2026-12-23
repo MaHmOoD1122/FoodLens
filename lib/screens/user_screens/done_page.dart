@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../models.dart';
 import '../../theme.dart';
-import './diary_page.dart';
-import './home_page.dart';
-import './scanner.dart';
 import 'main_tabs.dart';
 
 class DonePage extends StatelessWidget {

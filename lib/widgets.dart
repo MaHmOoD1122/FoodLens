@@ -310,13 +310,19 @@ class WeekBarChart extends StatelessWidget {
     this.height = 150,
   });
 
-  static const _labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _weekLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _monthLabels = ['W1', 'W2', 'W3', 'W4'];
 
   @override
   Widget build(BuildContext context) {
     const labelH = 20.0;
     final barArea = height - labelH;
-    final lineY = barArea * (1 - goal / maxValue);
+    final safeMax = math.max(
+      maxValue,
+      math.max(goal, values.isEmpty ? 0.0 : values.reduce(math.max)) * 1.1,
+    );
+    final lineY = barArea * (1 - (goal / safeMax).clamp(0.0, 1.0));
+    final labels = values.length == 4 ? _monthLabels : _weekLabels;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 750),
@@ -336,8 +342,11 @@ class WeekBarChart extends StatelessWidget {
             ),
             Positioned(
               right: 0,
-              top: lineY - 14,
-              child: Text('Goal 1,850', style: ts(9, color: C.sub)),
+              top: math.max(0, lineY - 14),
+              child: Text(
+                'Goal ${goal.round()}',
+                style: ts(9, color: C.sub),
+              ),
             ),
             Positioned.fill(
               child: Row(
@@ -350,7 +359,8 @@ class WeekBarChart extends StatelessWidget {
                         children: [
                           Container(
                             width: 22,
-                            height: barArea * (values[i] / maxValue) * t,
+                            height:
+                                barArea * (values[i] / safeMax).clamp(0.0, 1.0) * t,
                             decoration: BoxDecoration(
                               color: i == selected ? C.green : C.greenLight,
                               borderRadius: BorderRadius.circular(8),
@@ -360,7 +370,7 @@ class WeekBarChart extends StatelessWidget {
                             height: labelH,
                             child: Center(
                               child: Text(
-                                _labels[i],
+                                i < labels.length ? labels[i] : '${i + 1}',
                                 style: ts(
                                   10,
                                   w: i == selected
@@ -390,7 +400,7 @@ class MealTile extends StatelessWidget {
   final Color tint;
   final String title;
   final String subtitle;
-  final int kcal;
+  final int? kcal;
   const MealTile({
     super.key,
     required this.icon,
@@ -421,8 +431,8 @@ class MealTile extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text('$kcal', style: ts(16, w: FontWeight.w800)),
-            Text('kcal', style: ts(10, color: C.sub)),
+            Text(kcal != null ? '$kcal' : '—', style: ts(16, w: FontWeight.w800)),
+            Text(kcal != null ? 'kcal' : 'unverified', style: ts(10, color: C.sub)),
           ],
         ),
       ],

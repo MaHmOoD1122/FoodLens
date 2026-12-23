@@ -1,18 +1,31 @@
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../config/supabase_config.dart';
 import '../../state.dart';
 import '../../theme.dart';
 import 'targets_sheet.dart';
 
 class AlertsPage extends StatefulWidget {
-  const AlertsPage({super.key});
+  final AlertsRepository? repository;
+
+  const AlertsPage({super.key, this.repository});
+
   @override
   State<AlertsPage> createState() => _AlertsPageState();
 }
 
 class _AlertsPageState extends State<AlertsPage> {
   String filter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.repository != null) {
+      app.configureAlertsRepository(widget.repository!);
+    }
+    app.syncAlertsFromSource();
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -87,7 +100,7 @@ class _AlertsPageState extends State<AlertsPage> {
   );
 
   Widget _card(BuildContext c, AlertItem a) {
-    final p = app.patient(a.pid);
+    final p = app.alertPatient(a.pid);
     final al = a.type == 'allergy';
     final col = al ? C.red : C.amberDark;
     return AppCard(
@@ -117,7 +130,7 @@ class _AlertsPageState extends State<AlertsPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${p.name}  ${p.id}',
+                      '${p.name}  #${p.id}',
                       style: ts(13, w: FontWeight.w700),
                     ),
                     Text(
@@ -195,9 +208,15 @@ class _AlertsPageState extends State<AlertsPage> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: () {
-                app.resolve(a.id);
-                snack(c, 'Alert resolved');
+              onPressed: () async {
+                try {
+                  await app.resolve(a.id);
+                  if (!mounted) return;
+                  snack(context, 'Alert resolved');
+                } catch (e) {
+                  if (!mounted) return;
+                  snack(context, SupabaseConfig.formatError(e));
+                }
               },
               icon: const Icon(Icons.check, size: 16),
               label: const Text('Mark resolved'),

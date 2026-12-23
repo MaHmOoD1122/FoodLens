@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../config/supabase_config.dart';
 import '../../models.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
@@ -127,21 +128,8 @@ class _SignUpState extends State<SignUp> {
 
     setState(() => _isLoading = true);
     try {
-      final exists = await LocalAuthService.instance
-          .isEmailTaken(email)
-          .timeout(const Duration(seconds: 3));
-
-      if (!mounted) return;
-
-      if (exists) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This email is already registered.')),
-        );
-        return;
-      }
-
       if (_selectedRole == 'doctor') {
-        final doctorUser = await LocalAuthService.instance.registerDoctor(
+        final result = await LocalAuthService.instance.registerDoctor(
           fullName: name,
           email: email,
           password: pass,
@@ -150,8 +138,23 @@ class _SignUpState extends State<SignUp> {
           licenseNumber: _licenseCtrl.text,
         );
         if (!mounted) return;
+        if (result.needsEmailConfirmation || result.user == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                result.message ??
+                    'Please confirm your email address, then log in.',
+              ),
+            ),
+          );
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const LoginScreen()),
+          );
+          return;
+        }
         final destination = LocalAuthService.instance.resolveRoleDestination(
-          doctorUser,
+          result.user!,
         );
         Navigator.pushAndRemoveUntil(
           context,
@@ -173,7 +176,10 @@ class _SignUpState extends State<SignUp> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: C.red),
+        SnackBar(
+          content: Text(SupabaseConfig.formatError(e)),
+          backgroundColor: C.red,
+        ),
       );
     } finally {
       if (mounted) {

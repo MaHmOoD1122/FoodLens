@@ -1,12 +1,23 @@
 import 'package:flutter/material.dart';
 
+import 'repositories/doctor_repository.dart';
+
 enum Sex { male, female, neutral }
 
 class Allergen {
-  final String name, note;
+  final int? id;
+  final String name;
+  final String note;
   final IconData icon;
   final bool highAlert;
-  const Allergen(this.name, this.note, this.icon, {this.highAlert = false});
+
+  const Allergen(
+    this.name,
+    this.note,
+    this.icon, {
+    this.id,
+    this.highAlert = false,
+  });
 }
 
 class GoalOption {
@@ -14,6 +25,7 @@ class GoalOption {
   final IconData icon;
   final Color color;
   final int calorieDelta;
+
   const GoalOption(
     this.title,
     this.subtitle,
@@ -26,10 +38,12 @@ class GoalOption {
 class ActivityLevel {
   final String label;
   final double factor;
+
   const ActivityLevel(this.label, this.factor);
 }
 
 class Doctor {
+  final String? id;
   final String name, org, title;
   final String code;
   final String specialty;
@@ -41,12 +55,24 @@ class Doctor {
     this.name,
     this.org,
     this.title, {
+    this.id,
     this.code = '',
     this.specialty = 'Clinical Nutrition',
     this.licenseNumber = '',
     this.approvalStatus = 'approved',
     this.accountStatus = 'active',
   });
+
+  factory Doctor.fromClinicInfo(ClinicDoctorInfo info) => Doctor(
+        info.fullName,
+        info.organization,
+        info.professionalTitle,
+        id: info.doctorId,
+        code: info.clinicCode,
+        specialty: info.specialty,
+        approvalStatus: 'approved',
+        accountStatus: info.status,
+      );
 }
 
 const allergens = [
@@ -59,7 +85,31 @@ const allergens = [
   Allergen('Soy', 'Legumes', Icons.grass),
   Allergen('Fish', 'Seafood', Icons.phishing),
   Allergen('Sesame', 'Seeds & oils', Icons.circle_outlined),
+  Allergen('Lupin', 'Legume', Icons.eco_outlined),
 ];
+
+IconData iconForAllergen(String name) {
+  final lower = name.trim().toLowerCase();
+  for (final a in allergens) {
+    if (a.name.toLowerCase() == lower) return a.icon;
+  }
+  if (lower.contains('nut')) return Icons.park;
+  if (lower.contains('milk') || lower.contains('dairy')) {
+    return Icons.local_drink;
+  }
+  if (lower.contains('wheat') || lower.contains('gluten')) {
+    return Icons.bakery_dining;
+  }
+  if (lower.contains('shell') || lower.contains('shrimp')) {
+    return Icons.set_meal;
+  }
+  if (lower.contains('fish') || lower.contains('seafood')) {
+    return Icons.phishing;
+  }
+  if (lower.contains('egg')) return Icons.egg;
+  if (lower.contains('soy') || lower.contains('lupin')) return Icons.grass;
+  return Icons.warning_amber_rounded;
+}
 
 const goals = [
   GoalOption(
@@ -91,22 +141,13 @@ const activityLevels = [
   ActivityLevel('Very active', 1.725),
 ];
 
-const clinicRegistry = {
-  'DOC-8849': Doctor(
-    'Dr. David Vance, MS, RD',
-    'Metropolitan Clinical Nutrition & Allergy Center',
-    'Verified Dietitian',
-    code: 'DOC-8849',
-    specialty: 'Clinical Dietetics & Metabolism',
-    licenseNumber: 'LIC-8849-RD',
-    approvalStatus: 'approved',
-    accountStatus: 'active',
-  ),
-};
-
+/// Looks up an approved, active doctor in Supabase by clinic code.
+/// Returns `null` if not found or if the user is not yet authenticated.
 Future<Doctor?> findClinic(String code) async {
-  await Future.delayed(const Duration(milliseconds: 400));
-  return clinicRegistry[code.trim().toUpperCase()];
+  final trimmed = code.trim().toUpperCase();
+  if (trimmed.isEmpty) return null;
+  final info = await DoctorRepository().lookupDoctorByClinicCode(trimmed);
+  return info == null ? null : Doctor.fromClinicInfo(info);
 }
 
 class OnboardingData {
@@ -114,7 +155,6 @@ class OnboardingData {
   String email = '';
   String password = '';
 
-  // بيانات الـ 4 صفحات
   final Set<String> allergies = {};
   bool noAllergies = false;
   GoalOption goal = goals[0];
@@ -125,6 +165,7 @@ class OnboardingData {
   double weightKg = 74.5;
   int age = 28;
   Doctor? doctor;
+  String? pendingDoctorCode;
 
   int get targetCalories {
     final s = switch (sex) {
@@ -135,115 +176,135 @@ class OnboardingData {
     final bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + s;
     return (bmr * activity.factor + goal.calorieDelta + calorieAdjust).round();
   }
-
-  Map<String, dynamic> toUserJson(String id) => {
-    'id': id,
-    'fullName': fullName.trim().isEmpty ? 'User' : fullName.trim(),
-    'email': email.trim().toLowerCase(),
-    'password': password,
-    'role': 'user',
-    'accountStatus': 'active',
-    'allergies': allergies.toList(),
-    'noAllergies': noAllergies,
-    'goalTitle': goal.title,
-    'activityLabel': activity.label,
-    'calorieAdjust': calorieAdjust,
-    'sex': sex.name,
-    'heightCm': heightCm,
-    'weightKg': weightKg,
-    'age': age,
-    'targetCalories': targetCalories,
-    'doctorCode': doctor?.code,
-    'doctorName': doctor?.name,
-  };
 }
 
 class AppUser {
   final String id;
+  final String? publicId;
   final String fullName;
   final String email;
-  final String password;
   final String role; // 'user' | 'doctor' | 'admin'
-  final String approvalStatus; // 'pending' | 'approved' | 'rejected' (للدكتور)
+  final String? doctorApplicationStatus; // 'pending' | 'approved' | 'rejected' | null
+  final String approvalStatus; // 'pending' | 'approved' | 'rejected'
   final String accountStatus; // 'active' | 'suspended'
   final String? clinicCode;
   final String? org;
   final String? specialty;
+  final String? professionalTitle;
   final String? licenseNumber;
   final List<String> allergies;
   final bool noAllergies;
   final String goalTitle;
   final String activityLabel;
+  final int calorieAdjust;
   final String sex;
   final double heightCm;
   final double weightKg;
   final int age;
   final int targetCalories;
+  final int? storedProteinTargetG;
+  final int? storedCarbsTargetG;
+  final int? storedFatsTargetG;
+  final bool mealReminders;
+  final String? clinicalNote;
+  final bool scannerMealGate;
   final String? doctorCode;
   final String? doctorName;
 
   const AppUser({
     required this.id,
+    this.publicId,
     required this.fullName,
     required this.email,
-    required this.password,
     required this.role,
+    this.doctorApplicationStatus,
     this.approvalStatus = 'approved',
     this.accountStatus = 'active',
     this.clinicCode,
     this.org,
     this.specialty,
+    this.professionalTitle,
     this.licenseNumber,
     this.allergies = const [],
     this.noAllergies = true,
     this.goalTitle = 'Maintain weight',
     this.activityLabel = 'Moderate',
+    this.calorieAdjust = 0,
     this.sex = 'male',
     this.heightCm = 175.0,
     this.weightKg = 70.0,
     this.age = 25,
     this.targetCalories = 2000,
+    this.storedProteinTargetG,
+    this.storedCarbsTargetG,
+    this.storedFatsTargetG,
+    this.mealReminders = true,
+    this.clinicalNote,
+    this.scannerMealGate = false,
     this.doctorCode,
     this.doctorName,
   });
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
     final role = (json['role'] as String?) ?? 'user';
+    final appStatus = json['doctorApplicationStatus'] as String?;
     return AppUser(
-      id: json['id'] ?? '',
-      fullName: json['fullName'] ?? 'User',
-      email: json['email'] ?? '',
-      password: json['password'] ?? '',
+      id: (json['id'] ?? '').toString(),
+      publicId: json['publicId'] as String?,
+      fullName: (json['fullName'] as String?) ?? 'User',
+      email: (json['email'] as String?) ?? '',
       role: role,
-      approvalStatus:
-          json['approvalStatus'] ?? (role == 'doctor' ? 'pending' : 'approved'),
-      accountStatus: json['accountStatus'] ?? 'active',
-      clinicCode: json['clinicCode'],
-      org: json['org'],
-      specialty: json['specialty'] ?? json['title'],
-      licenseNumber: json['licenseNumber'],
+      doctorApplicationStatus: appStatus,
+      approvalStatus: (json['approvalStatus'] as String?) ??
+          appStatus ??
+          (role == 'doctor' ? 'pending' : 'approved'),
+      accountStatus: (json['accountStatus'] as String?) ?? 'active',
+      clinicCode: json['clinicCode'] as String?,
+      org: (json['org'] ?? json['organization']) as String?,
+      specialty: json['specialty'] as String?,
+      professionalTitle:
+          (json['professionalTitle'] ?? json['title']) as String?,
+      licenseNumber: json['licenseNumber'] as String?,
       allergies: List<String>.from(json['allergies'] ?? const []),
-      noAllergies: json['noAllergies'] ?? true,
-      goalTitle: json['goalTitle'] ?? 'Maintain weight',
-      activityLabel: json['activityLabel'] ?? 'Moderate',
-      sex: json['sex'] ?? 'male',
+      noAllergies: (json['noAllergies'] as bool?) ?? true,
+      goalTitle: (json['goalTitle'] as String?) ?? 'Maintain weight',
+      activityLabel:
+          (json['activityLabel'] ?? json['activity_level']) as String? ??
+              'Moderate',
+      calorieAdjust: (json['calorieAdjust'] as num?)?.toInt() ?? 0,
+      sex: (json['sex'] as String?) ?? 'male',
       heightCm: (json['heightCm'] as num?)?.toDouble() ?? 175.0,
       weightKg: (json['weightKg'] as num?)?.toDouble() ?? 70.0,
       age: (json['age'] as num?)?.toInt() ?? 25,
       targetCalories: (json['targetCalories'] as num?)?.toInt() ?? 2000,
-      doctorCode: json['doctorCode'],
-      doctorName: json['doctorName'],
+      storedProteinTargetG: (json['proteinTargetG'] as num?)?.toInt(),
+      storedCarbsTargetG: (json['carbsTargetG'] as num?)?.toInt(),
+      storedFatsTargetG: (json['fatsTargetG'] as num?)?.toInt(),
+      mealReminders: (json['mealReminders'] as bool?) ?? true,
+      clinicalNote: json['clinicalNote'] as String?,
+      scannerMealGate: (json['scannerMealGate'] as bool?) ?? false,
+      doctorCode: json['doctorCode'] as String?,
+      doctorName: json['doctorName'] as String?,
     );
   }
 
   bool get isAdmin => role == 'admin';
   bool get isDoctor => role == 'doctor';
   bool get isUser => role == 'user';
-  bool get isPendingDoctor => isDoctor && approvalStatus == 'pending';
+  bool get isPendingDoctor =>
+      (isDoctor && approvalStatus == 'pending') ||
+      doctorApplicationStatus == 'pending';
+  bool get isRejectedDoctor =>
+      (isDoctor && approvalStatus == 'rejected') ||
+      doctorApplicationStatus == 'rejected';
   bool get isApprovedDoctor => isDoctor && approvalStatus == 'approved';
   bool get isSuspended => accountStatus == 'suspended';
 
-  String get firstName => fullName.trim().split(' ').first;
+  String get firstName {
+    final trimmed = fullName.trim();
+    if (trimmed.isEmpty) return 'User';
+    return trimmed.split(RegExp(r'\s+')).first;
+  }
 
   double get bmi {
     final hMeters = heightCm / 100;
@@ -259,7 +320,10 @@ class AppUser {
     return 'Obese';
   }
 
-  int get proteinTargetG => ((targetCalories * 0.30) / 4).round();
-  int get carbsTargetG => ((targetCalories * 0.45) / 4).round();
-  int get fatsTargetG => ((targetCalories * 0.25) / 9).round();
+  int get proteinTargetG =>
+      storedProteinTargetG ?? ((targetCalories * 0.30) / 4).round();
+  int get carbsTargetG =>
+      storedCarbsTargetG ?? ((targetCalories * 0.45) / 4).round();
+  int get fatsTargetG =>
+      storedFatsTargetG ?? ((targetCalories * 0.25) / 9).round();
 }

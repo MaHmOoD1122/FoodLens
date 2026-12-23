@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../services/local_auth_service.dart';
 import '../../state.dart';
 import '../../theme.dart';
 import 'alerts_page.dart';
 import 'doctor_profile_page.dart';
 import 'patients_page.dart';
 import 'protocols_page.dart';
+import 'targets_sheet.dart';
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -17,19 +19,31 @@ class _ShellState extends State<Shell> {
   int tab = 0;
 
   @override
+  void initState() {
+    super.initState();
+    app.loadDoctorData();
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: app,
+    listenable: Listenable.merge([app, LocalAuthService.instance]),
     builder: (_, __) {
       final n = app.openAlerts.length;
+      final doc = LocalAuthService.instance.currentUser;
       return Scaffold(
         body: SafeArea(
           child: IndexedStack(
             index: tab,
-            children: const [
-              PatientsPage(),
-              ProtocolsPage(),
-              AlertsPage(),
-              DoctorProfilePage(),
+            children: [
+              PatientsDirectoryScreen(
+                doctorName: doc?.fullName ?? 'Doctor',
+                doctorRole: (doc?.specialty ?? 'CLINICAL DIETITIAN').toUpperCase(),
+                inviteCode: doc?.clinicCode ?? 'PENDING',
+                onTapPatientId: (id) => showTargetsSheet(context, id),
+              ),
+              const ProtocolsPage(),
+              const AlertsPage(),
+              const DoctorProfilePage(),
             ],
           ),
         ),
@@ -39,11 +53,8 @@ class _ShellState extends State<Shell> {
           backgroundColor: Colors.white,
           indicatorColor: C.greenLight,
           destinations: [
-            NavigationDestination(
-              icon: Badge(
-                label: Text('${app.patients.length}'),
-                child: const Icon(Icons.groups_outlined),
-              ),
+            const NavigationDestination(
+              icon: Icon(Icons.groups_outlined),
               label: 'Patients',
             ),
             const NavigationDestination(

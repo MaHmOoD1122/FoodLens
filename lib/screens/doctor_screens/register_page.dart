@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
-import '../../state.dart';
+import '../../config/supabase_config.dart';
 import '../../theme.dart';
 import 'doctor_shell.dart';
 
@@ -36,15 +36,32 @@ class _RegisterPageState extends State<RegisterPage> {
   String? get eFile =>
       submitted && fileName == null ? 'Attach your license' : null;
 
-  void submit() {
+  Future<void> submit() async {
     setState(() => submitted = true);
     if ([eName, eSpec, eClinic, eLic, eFile].any((e) => e != null)) return;
-    app.register(name.text.trim());
-    snack(context, 'Application submitted ✓');
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const Shell()),
-    );
+    final userId = SupabaseConfig.currentUserId;
+    if (userId == null) {
+      snack(context, 'Please sign in before submitting a doctor application.');
+      return;
+    }
+    try {
+      await SupabaseConfig.client.from('doctor_profiles').upsert({
+        'user_id': userId,
+        'organization': clinic.text.trim(),
+        'specialty': spec ?? 'Clinical Nutrition & Dietetics',
+        'license_number': lic.text.trim().toUpperCase(),
+        'approval_status': 'pending',
+      }, onConflict: 'user_id');
+      if (!mounted) return;
+      snack(context, 'Application submitted ✓');
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const Shell()),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      snack(context, SupabaseConfig.formatError(e));
+    }
   }
 
   @override
@@ -104,7 +121,7 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
               _l('Medical Specialty *'),
               DropdownButtonFormField<String>(
-                value: spec,
+                initialValue: spec,
                 isExpanded: true,
                 decoration: fieldDeco('Select', error: eSpec),
                 items: [
