@@ -135,3 +135,7 @@ lib/
    ```bash
    flutter run
    ```
+4. **Download as APK:**
+    ```bash
+   (https://github.com/MaHmOoD1122/FoodLens/releases/latest/download/FoodLens.apk)
+   ```
