@@ -64,28 +64,43 @@ class Avatar extends StatelessWidget {
 }
 
 class NotifBell extends StatelessWidget {
-  const NotifBell({super.key});
+  final VoidCallback? onTap;
+  final bool hasDot;
+  const NotifBell({super.key, this.onTap, this.hasDot = false});
 
   @override
-  Widget build(BuildContext context) => Stack(
-    clipBehavior: Clip.none,
-    children: [
-      const Icon(LucideIcons.bell, size: 24, color: C.text),
-      Positioned(
-        right: 2,
-        top: 1,
-        child: Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: C.orange,
-            shape: BoxShape.circle,
-            border: Border.all(color: C.bg, width: 1.5),
+  Widget build(BuildContext context) {
+    final icon = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        const Icon(LucideIcons.bell, size: 22, color: C.text),
+        if (hasDot)
+          Positioned(
+            right: 1,
+            top: 0,
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: C.orange,
+                shape: BoxShape.circle,
+                border: Border.all(color: C.bg, width: 1.5),
+              ),
+            ),
           ),
-        ),
+      ],
+    );
+
+    if (onTap == null) return icon;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: icon,
       ),
-    ],
-  );
+    );
+  }
 }
 
 class IconBox extends StatelessWidget {
@@ -310,13 +325,38 @@ class WeekBarChart extends StatelessWidget {
     this.height = 150,
   });
 
-  static const _labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _weekLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _monthLabels = ['W1', 'W2', 'W3', 'W4'];
+  static const _yearLabels = [
+    'J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D',
+  ];
 
   @override
   Widget build(BuildContext context) {
     const labelH = 20.0;
     final barArea = height - labelH;
-    final lineY = barArea * (1 - goal / maxValue);
+    final safeMax = math.max(
+      maxValue,
+      math.max(goal, values.isEmpty ? 0.0 : values.reduce(math.max)) * 1.1,
+    );
+    final lineY = barArea * (1 - (goal / safeMax).clamp(0.0, 1.0));
+    final List<String> labels;
+    if (values.length == 4) {
+      labels = _monthLabels;
+    } else if (values.length == 12) {
+      final now = DateTime.now();
+      labels = List<String>.generate(12, (i) {
+        final m = DateTime(now.year, now.month - (11 - i), 1).month;
+        return _yearLabels[m - 1];
+      });
+    } else {
+      final now = DateTime.now();
+      labels = List<String>.generate(values.length, (i) {
+        final wd = now.subtract(Duration(days: values.length - 1 - i)).weekday;
+        return _weekLabels[wd - 1];
+      });
+    }
+    final barW = values.length >= 12 ? 12.0 : 22.0;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 750),
@@ -336,8 +376,11 @@ class WeekBarChart extends StatelessWidget {
             ),
             Positioned(
               right: 0,
-              top: lineY - 14,
-              child: Text('Goal 1,850', style: ts(9, color: C.sub)),
+              top: math.max(0, lineY - 14),
+              child: Text(
+                'Goal ${goal.round()}',
+                style: ts(9, color: C.sub),
+              ),
             ),
             Positioned.fill(
               child: Row(
@@ -349,8 +392,9 @@ class WeekBarChart extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           Container(
-                            width: 22,
-                            height: barArea * (values[i] / maxValue) * t,
+                            width: barW,
+                            height:
+                                barArea * (values[i] / safeMax).clamp(0.0, 1.0) * t,
                             decoration: BoxDecoration(
                               color: i == selected ? C.green : C.greenLight,
                               borderRadius: BorderRadius.circular(8),
@@ -360,7 +404,7 @@ class WeekBarChart extends StatelessWidget {
                             height: labelH,
                             child: Center(
                               child: Text(
-                                _labels[i],
+                                i < labels.length ? labels[i] : '${i + 1}',
                                 style: ts(
                                   10,
                                   w: i == selected
@@ -390,7 +434,7 @@ class MealTile extends StatelessWidget {
   final Color tint;
   final String title;
   final String subtitle;
-  final int kcal;
+  final int? kcal;
   const MealTile({
     super.key,
     required this.icon,
@@ -421,8 +465,8 @@ class MealTile extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text('$kcal', style: ts(16, w: FontWeight.w800)),
-            Text('kcal', style: ts(10, color: C.sub)),
+            Text(kcal != null ? '$kcal' : '—', style: ts(16, w: FontWeight.w800)),
+            Text(kcal != null ? 'kcal' : 'unverified', style: ts(10, color: C.sub)),
           ],
         ),
       ],

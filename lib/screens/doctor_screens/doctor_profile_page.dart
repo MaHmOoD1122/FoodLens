@@ -8,7 +8,7 @@ class DoctorProfilePage extends StatelessWidget {
   const DoctorProfilePage({super.key});
 
   Future<void> _handleLogout(BuildContext context) async {
-    LocalAuthService.instance.logout();
+    await LocalAuthService.instance.logout();
     if (!context.mounted) return;
     Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
   }

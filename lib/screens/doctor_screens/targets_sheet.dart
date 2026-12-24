@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../config/supabase_config.dart';
 import '../../state.dart';
 import '../../theme.dart';
 
@@ -36,18 +37,29 @@ class _TargetsSheetState extends State<TargetsSheet> {
   bool get ok => diff.abs() <= 30;
   int pct(int kcal) => total == 0 ? 0 : (kcal / total * 100).round();
 
-  void publish() {
-    app.publishTargets(
-      p.id,
-      ceiling: ceiling,
-      protein: protein,
-      carbs: carbs,
-      fat: fat,
-      note: note.text,
-      gate: gate,
-    );
-    Navigator.pop(context);
-    snack(context, '✓ Published to ${p.name}\'s app');
+  bool _saving = false;
+
+  Future<void> publish() async {
+    setState(() => _saving = true);
+    try {
+      await app.publishTargets(
+        p.id,
+        ceiling: ceiling,
+        protein: protein,
+        carbs: carbs,
+        fat: fat,
+        note: note.text,
+        gate: gate,
+      );
+      if (!mounted) return;
+      Navigator.pop(context);
+      snack(context, '✓ Published to ${p.name}\'s app');
+    } catch (e) {
+      if (!mounted) return;
+      snack(context, SupabaseConfig.formatError(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -225,7 +237,7 @@ class _TargetsSheetState extends State<TargetsSheet> {
               ),
               Switch(
                 value: gate,
-                activeColor: C.green,
+                activeThumbColor: C.green,
                 onChanged: (v) => setState(() => gate = v),
               ),
             ],
@@ -246,9 +258,18 @@ class _TargetsSheetState extends State<TargetsSheet> {
             Expanded(
               flex: 2,
               child: ElevatedButton(
-                onPressed: publish,
+                onPressed: _saving ? null : publish,
                 style: greenBtn(),
-                child: const Text('Publish to Patient App'),
+                child: _saving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Publish to Patient App'),
               ),
             ),
           ],

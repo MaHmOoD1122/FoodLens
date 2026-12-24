@@ -40,7 +40,9 @@ class _MainTabsScreenState extends State<MainTabsScreen> {
         onScan: _openScanner,
       ),
       const DiaryScreen(),
-      const ScannerScreen(),
+      ScannerScreen(
+        onClose: () => setState(() => _currentIndex = 0),
+      ),
       const StatsScreen(),
       const ProfileScreen(),
     ];

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../config/supabase_config.dart';
 import '../../models.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
+import '../auth/login.dart';
 import 'done_page.dart';
 
 class DoctorPage extends StatefulWidget {
@@ -21,32 +23,96 @@ class _DoctorPageState extends State<DoctorPage> {
   OnboardingData get d => widget.data;
 
   Future<void> apply() async {
+    final code = controller.text.trim().toUpperCase();
+    if (code.isEmpty) {
+      setState(() => notFound = true);
+      return;
+    }
+
+    // If the user hasn't signed up yet (during onboarding), store the code so it is
+    // verified & connected immediately after Supabase Auth creates the session.
+    if (SupabaseConfig.currentUserId == null) {
+      d.pendingDoctorCode = code;
+      setState(() {
+        loading = false;
+        notFound = false;
+        found = Doctor(
+          'Clinic Code Saved',
+          'Will verify & connect after account creation',
+          'Pending Verification',
+          code: code,
+        );
+      });
+      return;
+    }
+
     setState(() {
       loading = true;
       notFound = false;
       found = null;
     });
-    final doctor = await findClinic(controller.text);
-    if (!mounted) return;
-    setState(() {
-      loading = false;
-      found = doctor;
-      notFound = doctor == null;
-    });
+    try {
+      final doctor = await findClinic(code);
+      if (!mounted) return;
+      setState(() {
+        found = doctor;
+        notFound = doctor == null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => notFound = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(SupabaseConfig.formatError(e)),
+          backgroundColor: C.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   Future<void> finish({bool solo = false}) async {
     d.doctor = solo ? null : found;
+    if (solo) d.pendingDoctorCode = null;
     setState(() => loading = true);
-    await LocalAuthService.instance.registerUser(d);
-    if (!mounted) return;
-    setState(() => loading = false);
+    try {
+      final result = await LocalAuthService.instance.registerUser(d);
+      if (!mounted) return;
 
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => DonePage(data: d)),
-      (_) => false,
-    );
+      if (result.needsEmailConfirmation) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.message ??
+                  'Account created. Please confirm your email, then log in.',
+            ),
+          ),
+        );
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (_) => false,
+        );
+        return;
+      }
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => DonePage(data: d)),
+        (_) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(SupabaseConfig.formatError(e)),
+          backgroundColor: C.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   @override

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../config/supabase_config.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
 
@@ -35,37 +36,76 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     setState(() => _isLoading = true);
-    final user = await LocalAuthService.instance.login(email, pass);
-    if (!mounted) return;
-    setState(() => _isLoading = false);
+    try {
+      final user = await LocalAuthService.instance.login(email, pass);
+      if (!mounted) return;
 
-    if (user == null) {
+      final destination = LocalAuthService.instance.resolveRoleDestination(user);
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => destination),
+        (_) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Invalid email or password.'),
+        SnackBar(
+          content: Text(SupabaseConfig.formatError(e)),
           backgroundColor: C.red,
         ),
       );
-      return;
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
 
-    if (user.isSuspended) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This account is currently suspended.'),
-          backgroundColor: C.red,
+  Future<void> _handleForgotPassword() async {
+    final ctrl = TextEditingController(text: _emailCtrl.text.trim());
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset password'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: 'Email address',
+            hintText: 'alex@example.com',
+          ),
         ),
-      );
-      return;
-    }
-
-    final destination = LocalAuthService.instance.resolveRoleDestination(user);
-
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => destination),
-      (_) => false,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Send link'),
+          ),
+        ],
+      ),
     );
+    final email = ctrl.text.trim();
+    ctrl.dispose();
+    if (confirmed != true || !mounted) return;
+    try {
+      await LocalAuthService.instance.sendPasswordResetEmail(email);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password reset email sent. Check your inbox.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(SupabaseConfig.formatError(e)),
+          backgroundColor: C.red,
+        ),
+      );
+    }
   }
 
   @override
@@ -179,7 +219,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             style: ts(12, w: FontWeight.bold, color: C.text),
                           ),
                           GestureDetector(
-                            onTap: () {},
+                            onTap: _handleForgotPassword,
                             child: Text(
                               "Forgot password?",
                               style: ts(11, w: FontWeight.bold, color: C.brand),
@@ -288,7 +328,11 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     GestureDetector(
                       onTap: () {
-                        Navigator.pop(context);
+                        if (Navigator.canPop(context)) {
+                          Navigator.pop(context);
+                        } else {
+                          Navigator.pushReplacementNamed(context, '/signup');
+                        }
                       },
                       child: Text(
                         "Sign up",

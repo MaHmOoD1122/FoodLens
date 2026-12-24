@@ -1,23 +1,119 @@
 import 'package:flutter/material.dart';
 
-import '../../theme.dart';
-
+import '../../config/supabase_config.dart';
 import '../../models.dart';
+import '../../repositories/allergy_repository.dart';
+import '../../services/local_auth_service.dart';
+import '../../theme.dart';
 import 'goal_page.dart';
 
 class AllergiesPage extends StatefulWidget {
   final OnboardingData data;
-  const AllergiesPage({super.key, required this.data});
+  final bool editMode;
+  const AllergiesPage({
+    super.key,
+    required this.data,
+    this.editMode = false,
+  });
   @override
   State<AllergiesPage> createState() => _AllergiesPageState();
 }
 
 class _AllergiesPageState extends State<AllergiesPage> {
+  final AllergyRepository _allergyRepo = AllergyRepository();
+  List<Allergen> _catalog = allergens;
+  bool _loading = false;
+  bool _saving = false;
+  String? _error;
   String query = '';
   OnboardingData get d => widget.data;
 
+  @override
+  void initState() {
+    super.initState();
+    _loadAllergens();
+  }
+
+  Future<void> _loadAllergens() async {
+    // Load live catalog when authenticated (RLS restricts public.allergens to authenticated).
+    if (SupabaseConfig.currentUserId == null) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final rows = await _allergyRepo.getAllergens();
+      if (!mounted) return;
+      if (rows.isNotEmpty) {
+        setState(() {
+          _catalog = rows
+              .map(
+                (r) => Allergen(
+                  r.allergenName,
+                  r.note,
+                  iconForAllergen(r.allergenName),
+                  id: r.allergenId,
+                  highAlert: r.highAlert,
+                ),
+              )
+              .toList();
+        });
+      }
+      if (widget.editMode) {
+        final userAllergies =
+            await _allergyRepo.getUserAllergies(SupabaseConfig.currentUserId!);
+        if (!mounted) return;
+        setState(() {
+          d.allergies
+            ..clear()
+            ..addAll(userAllergies.map((a) => a.allergenName));
+          d.noAllergies = userAllergies.isEmpty;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = SupabaseConfig.formatError(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _handleContinue() async {
+    if (!widget.editMode) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => GoalPage(data: d)),
+      );
+      return;
+    }
+
+    final userId = SupabaseConfig.currentUserId;
+    if (userId == null) return;
+    setState(() => _saving = true);
+    try {
+      await _allergyRepo.syncUserAllergiesByNames(
+        userId: userId,
+        allergenNames: d.allergies,
+        noAllergies: d.noAllergies,
+      );
+      await LocalAuthService.instance.refreshCurrentUser();
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(SupabaseConfig.formatError(e)),
+          backgroundColor: C.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   bool get hasHighAlert =>
-      allergens.any((a) => a.highAlert && d.allergies.contains(a.name));
+      _catalog.any((a) => a.highAlert && d.allergies.contains(a.name));
 
   void toggle(String name) => setState(() {
     d.allergies.contains(name)
@@ -54,7 +150,7 @@ class _AllergiesPageState extends State<AllergiesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final list = allergens
+    final list = _catalog
         .where((a) => a.name.toLowerCase().contains(query.toLowerCase()))
         .toList();
 
@@ -68,9 +164,11 @@ class _AllergiesPageState extends State<AllergiesPage> {
               padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
               child: Row(
                 children: [
-                  const IconButton(
-                    icon: Icon(Icons.arrow_back),
-                    onPressed: null,
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: widget.editMode
+                        ? () => Navigator.pop(context)
+                        : null,
                   ),
                   Expanded(
                     child: Row(
@@ -146,6 +244,19 @@ class _AllergiesPageState extends State<AllergiesPage> {
                       ],
                     ),
                     const SizedBox(height: 8),
+                    if (_loading)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(color: C.red, fontSize: 12),
+                        ),
+                      ),
                     GridView.count(
                       crossAxisCount: 3,
                       shrinkWrap: true,
@@ -241,14 +352,20 @@ class _AllergiesPageState extends State<AllergiesPage> {
                 height: 52,
                 child: FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: C.green),
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => GoalPage(data: d)),
-                  ),
-                  child: const Text(
-                    'Complete Setup',
-                    style: TextStyle(fontSize: 16),
-                  ),
+                  onPressed: _saving ? null : _handleContinue,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          widget.editMode ? 'Save Allergies' : 'Complete Setup',
+                          style: const TextStyle(fontSize: 16),
+                        ),
                 ),
               ),
             ),

@@ -18,24 +18,28 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   late int _currentIndex;
 
-  final List<Widget> _pages = const [
-    ClinicianApprovalsScreen(),
-    ClinicianDirectoryScreen(),
-    PlatformUsersScreen(),
-    AdminProfileScreen(),
-  ];
-
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex.clamp(0, _pages.length - 1);
+    _currentIndex = widget.initialIndex.clamp(0, 3);
   }
 
   @override
   Widget build(BuildContext context) {
+    final pages = <Widget>[
+      const ClinicianApprovalsScreen(),
+      ClinicianDirectoryScreen(
+        onOpenApprovals: () => setState(() => _currentIndex = 0),
+      ),
+      PlatformUsersScreen(
+        onOpenApprovals: () => setState(() => _currentIndex = 0),
+      ),
+      const AdminProfileScreen(),
+    ];
+
     return Scaffold(
       backgroundColor: C.bg,
-      body: IndexedStack(index: _currentIndex, children: _pages),
+      body: IndexedStack(index: _currentIndex, children: pages),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           color: C.card,

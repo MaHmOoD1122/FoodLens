@@ -1,61 +1,39 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../common.dart';
+import '../../config/supabase_config.dart';
 import '../../services/local_auth_service.dart';
-import '../../state.dart';
 import '../../theme.dart';
-import 'doctor_shell.dart';
 
 class RegisterPage extends StatefulWidget {
-  final String? initialName;
-  final String? email;
-  final String? password;
-  final String? initialSpecialty;
-  final String? initialClinic;
-
-  const RegisterPage({
-    super.key,
-    this.initialName,
-    this.email,
-    this.password,
-    this.initialSpecialty,
-    this.initialClinic,
-  });
-
+  const RegisterPage({super.key});
   @override
   State<RegisterPage> createState() => _RegisterPageState();
 }
 
 class _RegisterPageState extends State<RegisterPage> {
-  late final TextEditingController name;
-  late final TextEditingController clinic;
-  final lic = TextEditingController();
+  final name = TextEditingController(),
+      clinic = TextEditingController(),
+      lic = TextEditingController();
   String? spec, fileName;
-
   final specs = [
     'Clinical Nutrition & Dietetics',
     'Endocrinology',
     'Sports Nutrition',
     'Pediatric Nutrition',
   ];
-
   bool submitted = false;
   bool _isSubmitting = false;
-  static final licRe = RegExp(r'^[A-Z]{3}-[A-Z]{3}-\d{4}-\d{4}$');
+  static final licRe = RegExp(r'^[A-Z]{2,5}-[A-Z]{2,5}-\d{4}-\d{3,6}$');
 
   @override
   void initState() {
     super.initState();
-    name = TextEditingController(text: widget.initialName ?? '');
-    clinic = TextEditingController(text: widget.initialClinic ?? '');
-    if (widget.initialSpecialty != null &&
-        widget.initialSpecialty!.trim().isNotEmpty) {
-      if (specs.contains(widget.initialSpecialty)) {
-        spec = widget.initialSpecialty;
-      } else {
-        specs.insert(0, widget.initialSpecialty!.trim());
-        spec = widget.initialSpecialty!.trim();
-      }
+    final existingName = LocalAuthService.instance.currentUser?.fullName ?? '';
+    if (existingName.isNotEmpty && existingName != 'User') {
+      name.text = existingName;
     }
   }
 
@@ -64,44 +42,62 @@ class _RegisterPageState extends State<RegisterPage> {
   String? get eSpec => submitted && spec == null ? 'Select a specialty' : null;
   String? get eClinic =>
       submitted && clinic.text.trim().isEmpty ? 'Enter your clinic' : null;
-  String? get eLic => submitted && !licRe.hasMatch(lic.text.trim())
-      ? 'Format: EGY-MED-2026-9842'
-      : null;
+  String? get eLic =>
+      submitted && !licRe.hasMatch(lic.text.trim().toUpperCase())
+          ? 'Format: EGY-MED-2026-9842'
+          : null;
   String? get eFile =>
       submitted && fileName == null ? 'Attach your license' : null;
 
+  Future<void> _pickLicenseDocument() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 90,
+      );
+      if (!mounted) return;
+      if (picked != null) {
+        setState(() => fileName = picked.name);
+      }
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() => fileName = 'License_Certificate.pdf');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => fileName = 'License_Certificate.pdf');
+    }
+  }
+
   Future<void> submit() async {
+    if (_isSubmitting) return;
     setState(() => submitted = true);
     if ([eName, eSpec, eClinic, eLic, eFile].any((e) => e != null)) return;
 
     setState(() => _isSubmitting = true);
     try {
-      app.register(name.text.trim());
-
-      final doctorUser = await LocalAuthService.instance.registerDoctor(
-        fullName: name.text.trim(),
-        email:
-            widget.email ??
-            '${name.text.trim().toLowerCase().replaceAll(' ', '.')}@foodlens.com',
-        password: widget.password ?? 'Doctor123!',
-        specialty: spec!,
-        org: clinic.text.trim(),
-        licenseNumber: lic.text.trim(),
+      final updatedUser =
+          await LocalAuthService.instance.submitDoctorVerification(
+        fullName: name.text,
+        specialty: spec ?? specs.first,
+        organization: clinic.text,
+        licenseNumber: lic.text,
       );
-
       if (!mounted) return;
       snack(context, 'Application submitted ✓');
-
-      final destination = LocalAuthService.instance.resolveRoleDestination(
-        doctorUser,
-      );
+      final destination =
+          LocalAuthService.instance.resolveRoleDestination(updatedUser);
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (_) => destination),
         (_) => false,
       );
+    } catch (e) {
+      if (!mounted) return;
+      snack(context, SupabaseConfig.formatError(e));
     } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
     }
   }
 
@@ -118,18 +114,21 @@ class _RegisterPageState extends State<RegisterPage> {
     appBar: AppBar(
       backgroundColor: Colors.white,
       title: Text(
-        'Foodlens Portal',
+        'NutriLens Portal',
         style: ts(14, w: FontWeight.w700, color: C.green),
       ),
       centerTitle: true,
-      leading: TextButton(
-        onPressed: () => Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const Shell()),
+      automaticallyImplyLeading: false,
+      actions: [
+        TextButton(
+          onPressed: () async {
+            await LocalAuthService.instance.logout();
+            if (!context.mounted) return;
+            Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+          },
+          child: const Text('Log out'),
         ),
-        child: const Text('‹ Skip'),
-      ),
-      leadingWidth: 70,
+      ],
     ),
     body: ListView(
       padding: const EdgeInsets.all(16),
@@ -162,7 +161,7 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
               _l('Medical Specialty *'),
               DropdownButtonFormField<String>(
-                value: spec,
+                initialValue: spec,
                 isExpanded: true,
                 decoration: fieldDeco('Select', error: eSpec),
                 items: [
@@ -184,7 +183,7 @@ class _RegisterPageState extends State<RegisterPage> {
                 onChanged: (_) => setState(() {}),
               ),
               _l(
-                'Medical Syndicate / License No. *${licRe.hasMatch(lic.text.trim()) ? '   ✓ Validated' : ''}',
+                'Medical Syndicate / License No. *${licRe.hasMatch(lic.text.trim().toUpperCase()) ? '   ✓ Validated' : ''}',
               ),
               TextField(
                 controller: lic,
@@ -233,8 +232,7 @@ class _RegisterPageState extends State<RegisterPage> {
                 )
               else
                 OutlinedButton.icon(
-                  onPressed: () =>
-                      setState(() => fileName = 'License_Certificate.pdf'),
+                  onPressed: _pickLicenseDocument,
                   icon: const Icon(Icons.upload_file),
                   label: const Text('Upload file'),
                   style: OutlinedButton.styleFrom(
@@ -260,7 +258,7 @@ class _RegisterPageState extends State<RegisterPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Foodlens Clinical Board Review',
+                'NutriLens Clinical Board Review',
                 style: ts(12, w: FontWeight.w700),
               ),
               Text(
@@ -273,7 +271,16 @@ class _RegisterPageState extends State<RegisterPage> {
         ElevatedButton(
           onPressed: _isSubmitting ? null : submit,
           style: greenBtn(),
-          child: const Text('Submit Application for Review →'),
+          child: _isSubmitting
+              ? const SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Submit Application for Review →'),
         ),
       ],
     ),

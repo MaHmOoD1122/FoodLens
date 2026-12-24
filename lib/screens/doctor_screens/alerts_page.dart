@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../config/supabase_config.dart';
 import '../../state.dart';
 import '../../theme.dart';
 import 'targets_sheet.dart';
@@ -21,7 +22,7 @@ class _AlertsPageState extends State<AlertsPage> {
   void initState() {
     super.initState();
     if (widget.repository != null) {
-      app.configureAlertsRepository(widget.repository!, mock: false);
+      app.configureAlertsRepository(widget.repository!);
     }
     app.syncAlertsFromSource();
   }
@@ -207,9 +208,15 @@ class _AlertsPageState extends State<AlertsPage> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: () {
-                app.resolve(a.id);
-                snack(c, 'Alert resolved');
+              onPressed: () async {
+                try {
+                  await app.resolve(a.id);
+                  if (!mounted) return;
+                  snack(context, 'Alert resolved');
+                } catch (e) {
+                  if (!mounted) return;
+                  snack(context, SupabaseConfig.formatError(e));
+                }
               },
               icon: const Icon(Icons.check, size: 16),
               label: const Text('Mark resolved'),

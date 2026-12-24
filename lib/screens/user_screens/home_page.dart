@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../services/local_auth_service.dart';
 import '../../state.dart';
 import '../../theme.dart';
+import 'notifications_sheet.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback? onSeeAll;
@@ -16,68 +17,82 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _selectedDayIndex = 2;
-
-  final List<_DayItem> _days = const [
-    _DayItem('Mon', '12'),
-    _DayItem('Tue', '13'),
-    _DayItem('Wed', '14'),
-    _DayItem('Thu', '15'),
-    _DayItem('Fri', '16'),
-    _DayItem('Sat', '17'),
-  ];
+  late int _selectedDayIndex;
+  late List<DateTime> _weekDates;
 
   @override
   void initState() {
     super.initState();
-    // TODO(backend): Replace mock seeding with a backend dashboard fetch
-    app.seedMockMealsForCurrentUser();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    _weekDates = List<DateTime>.generate(
+      6,
+      (i) => today.subtract(Duration(days: 5 - i)),
+    );
+    _selectedDayIndex = 5;
+    app.loadCurrentUserMeals();
+  }
+
+  String _dayShortName(DateTime d) {
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return names[d.weekday - 1];
   }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: app,
+      listenable: Listenable.merge([app, LocalAuthService.instance]),
       builder: (context, _) {
         final user = LocalAuthService.instance.currentUser;
-        final userName = user?.firstName ?? 'Alex';
-        final targetCal = user?.targetCalories ?? 1850;
-        final proteinGoal = user?.proteinTargetG ?? 120;
-        final carbsGoal = user?.carbsTargetG ?? 210;
-        final fatsGoal = user?.fatsTargetG ?? 60;
+        final userName = user?.firstName ?? 'User';
+        final targetCal = user?.targetCalories ?? 2000;
+        final proteinGoal = user?.proteinTargetG ?? 150;
+        final carbsGoal = user?.carbsTargetG ?? 225;
+        final fatsGoal = user?.fatsTargetG ?? 56;
 
-        final eatenCal = app.totalConsumedToday;
+        final selectedDate = _weekDates[_selectedDayIndex];
+        final meals = app.mealsForDate(selectedDate);
+        final eatenCal = meals.fold<int>(0, (sum, m) => sum + (m.kcal ?? 0));
         final burnedCal = app.burnedCaloriesToday;
-        final proteinEaten = app.totalProteinToday;
-        final carbsEaten = app.totalCarbsToday;
-        final fatsEaten = app.totalFatsToday;
-        final meals = app.currentUserMeals;
+        final proteinEaten =
+            meals.fold<int>(0, (sum, m) => sum + (m.proteinG ?? 0));
+        final carbsEaten =
+            meals.fold<int>(0, (sum, m) => sum + (m.carbsG ?? 0));
+        final fatsEaten = meals.fold<int>(0, (sum, m) => sum + (m.fatsG ?? 0));
 
         return SafeArea(
           bottom: false,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-            children: [
-              _buildHeader(userName),
-              const SizedBox(height: 14),
-              _buildWeekStrip(),
-              const SizedBox(height: 14),
-              _buildCalorieCard(
-                eatenCal: eatenCal,
-                targetCal: targetCal,
-                burnedCal: burnedCal,
-                proteinEaten: proteinEaten,
-                proteinGoal: proteinGoal,
-                carbsEaten: carbsEaten,
-                carbsGoal: carbsGoal,
-                fatsEaten: fatsEaten,
-                fatsGoal: fatsGoal,
-              ),
-              const SizedBox(height: 18),
-              _buildMealsSection(meals),
-              const SizedBox(height: 14),
-              _buildSmartScanCard(),
-            ],
+          child: RefreshIndicator(
+            onRefresh: () async {
+              await Future.wait([
+                LocalAuthService.instance.refreshCurrentUser(),
+                app.loadCurrentUserMeals(),
+              ]);
+            },
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+              children: [
+                _buildHeader(userName),
+                const SizedBox(height: 14),
+                _buildWeekStrip(),
+                const SizedBox(height: 14),
+                _buildCalorieCard(
+                  eatenCal: eatenCal,
+                  targetCal: targetCal,
+                  burnedCal: burnedCal,
+                  proteinEaten: proteinEaten,
+                  proteinGoal: proteinGoal,
+                  carbsEaten: carbsEaten,
+                  carbsGoal: carbsGoal,
+                  fatsEaten: fatsEaten,
+                  fatsGoal: fatsGoal,
+                ),
+                const SizedBox(height: 18),
+                _buildMealsSection(meals, selectedDate),
+                const SizedBox(height: 14),
+                _buildSmartScanCard(),
+              ],
+            ),
           ),
         );
       },
@@ -105,15 +120,38 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: C.cardBorder),
+        InkWell(
+          onTap: () => showUserNotificationsSheet(context),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: C.cardBorder),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                const Icon(LucideIcons.bell, size: 19, color: C.text),
+                if (hasUserNotifications())
+                  Positioned(
+                    right: 9,
+                    top: 9,
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: C.orange,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 1.2),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          child: const Icon(LucideIcons.bell, size: 19, color: C.text),
         ),
       ],
     );
@@ -128,8 +166,8 @@ class _HomeScreenState extends State<HomeScreen> {
         border: Border.all(color: C.cardBorder),
       ),
       child: Row(
-        children: List.generate(_days.length, (index) {
-          final item = _days[index];
+        children: List.generate(_weekDates.length, (index) {
+          final item = _weekDates[index];
           final selected = index == _selectedDayIndex;
           return Expanded(
             child: GestureDetector(
@@ -145,7 +183,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   children: [
                     Text(
-                      item.day,
+                      _dayShortName(item),
                       style: ts(
                         11,
                         w: FontWeight.w600,
@@ -154,7 +192,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      item.date,
+                      '${item.day}',
                       style: ts(
                         13,
                         w: FontWeight.w800,
@@ -384,14 +422,21 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildMealsSection(List<UserMeal> meals) {
+  Widget _buildMealsSection(List<UserMeal> meals, DateTime selectedDate) {
+    final now = DateTime.now();
+    final isToday = selectedDate.year == now.year &&
+        selectedDate.month == now.month &&
+        selectedDate.day == now.day;
+    final headerTitle = isToday
+        ? "Today's meals"
+        : '${_dayShortName(selectedDate)} ${selectedDate.day} meals';
     return Column(
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              "Today's meals",
+              headerTitle,
               style: ts(17, w: FontWeight.w800, color: C.text),
             ),
             GestureDetector(
@@ -404,7 +449,26 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 10),
-        if (meals.isEmpty)
+        if (app.isLoadingMeals && meals.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (app.mealsError != null && meals.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: C.redAlertBorder),
+            ),
+            child: Text(
+              'Could not load meals: ${app.mealsError}',
+              style: ts(12, color: C.red),
+            ),
+          )
+        else if (meals.isEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(18),
@@ -477,6 +541,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   '${meal.mealType} · ${meal.timeLabel}',
                   style: ts(11.5, color: C.sub),
                 ),
+                if (meal.proteinG != null ||
+                    meal.carbsG != null ||
+                    meal.fatsG != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'P ${meal.proteinG ?? 0}g · C ${meal.carbsG ?? 0}g · F ${meal.fatsG ?? 0}g',
+                    style: ts(10.5, w: FontWeight.w600, color: C.sub),
+                  ),
+                ],
               ],
             ),
           ),
@@ -485,10 +558,13 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '${meal.kcal}',
+                meal.kcal != null ? '${meal.kcal}' : '—',
                 style: ts(15, w: FontWeight.w800, color: C.text),
               ),
-              Text('kcal', style: ts(10.5, color: C.sub)),
+              Text(
+                meal.kcal != null ? 'kcal' : 'unverified',
+                style: ts(10.5, color: C.sub),
+              ),
             ],
           ),
         ],
@@ -599,8 +675,4 @@ class _BurnedStat extends StatelessWidget {
   }
 }
 
-class _DayItem {
-  final String day;
-  final String date;
-  const _DayItem(this.day, this.date);
-}
+

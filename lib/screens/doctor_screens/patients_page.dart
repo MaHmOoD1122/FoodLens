@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../state.dart';
 
 class PatientItem {
   final String id;
@@ -19,6 +22,7 @@ class PatientItem {
   final bool hasCriticalAlert;
   final String? criticalAlertTime;
   final String? criticalAlertNote;
+  final String? patientUuid;
 
   const PatientItem({
     required this.id,
@@ -39,6 +43,7 @@ class PatientItem {
     this.hasCriticalAlert = false,
     this.criticalAlertTime,
     this.criticalAlertNote,
+    this.patientUuid,
   });
 
   factory PatientItem.fromJson(Map<String, dynamic> json) => PatientItem(
@@ -89,80 +94,38 @@ class PatientsRepository {
     String? query,
     String? filter,
   }) async {
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-    return _mockPatients;
+    await app.loadDoctorData();
+    return app.patients
+        .map(
+          (p) => PatientItem(
+            id: p.publicId.isNotEmpty ? '#${p.publicId}' : p.id,
+            name: p.name,
+            age: p.age,
+            sex: p.sex,
+            initials: p.initials,
+            adherence: p.adh,
+            adherenceLabel: p.hasCriticalAlert
+                ? 'Needs Immediate Review'
+                : (p.over
+                    ? 'Over Ceiling'
+                    : (p.consumed == 0 ? 'No logs today' : 'In Target')),
+            consumedKcal: p.consumed,
+            ceilingKcal: p.ceiling,
+            protocolOrAllergy: p.allergy
+                ? '${p.allergyTxt} • ${p.plan}'
+                : p.plan,
+            lastScanText: p.last,
+            statusBadge: p.status,
+            hasAllergyRisk: p.allergy,
+            isOverCalorie: p.over,
+            hasCriticalAlert: p.hasCriticalAlert,
+            criticalAlertTime: p.criticalAlertTime,
+            criticalAlertNote: p.criticalAlertNote,
+            patientUuid: p.id,
+          ),
+        )
+        .toList();
   }
-
-  static const List<PatientItem> _mockPatients = [
-    PatientItem(
-      id: '#AL-8492',
-      name: 'Alex Johnson',
-      age: 28,
-      sex: 'Male',
-      initials: 'AJ',
-      adherence: 94,
-      adherenceLabel: 'High Compliance',
-      consumedKcal: 1240,
-      ceilingKcal: 1850,
-      protocolOrAllergy: 'Peanut / Tree Nut Protocol Active',
-      lastScanText: 'Last scan: 12:40 PM (Grilled Salmon)',
-      statusBadge: 'In Target',
-      hasAllergyRisk: true,
-      isOverCalorie: false,
-    ),
-    PatientItem(
-      id: '#ML-3319',
-      name: 'Michael Lin',
-      age: 34,
-      sex: 'Male',
-      initials: 'ML',
-      adherence: 86,
-      adherenceLabel: 'Needs Immediate Review',
-      consumedKcal: 1580,
-      ceilingKcal: 1600,
-      protocolOrAllergy: 'Shellfish Restriction Active',
-      lastScanText: 'Last scan: 1:15 PM (Lunch Scan)',
-      statusBadge: 'Needs Immediate Review',
-      hasAllergyRisk: true,
-      isOverCalorie: false,
-      hasCriticalAlert: true,
-      criticalAlertTime: '1:15 PM',
-      criticalAlertNote:
-          'Shellfish Cross-Contamination Flagged in Lunch Scan (1:15 PM)',
-    ),
-    PatientItem(
-      id: '#MM-9042',
-      name: 'Marcus Miller',
-      age: 42,
-      sex: 'Male',
-      initials: 'MM',
-      adherence: 88,
-      adherenceLabel: 'Moderate',
-      consumedKcal: 2100,
-      ceilingKcal: 1950,
-      protocolOrAllergy: 'Type-2 Glycemic Management',
-      lastScanText: '+150 kcal over Rx',
-      statusBadge: '+150 kcal over Rx',
-      hasAllergyRisk: false,
-      isOverCalorie: true,
-    ),
-    PatientItem(
-      id: '#SJ-5120',
-      name: 'Sam Jenkins',
-      age: 31,
-      sex: 'Male',
-      initials: 'SJ',
-      adherence: 97,
-      adherenceLabel: 'Excellent',
-      consumedKcal: 980,
-      ceilingKcal: 1700,
-      protocolOrAllergy: 'Anti-Inflammatory Mediterranean',
-      lastScanText: 'Last scan: 11:20 AM (Greek Bowl)',
-      statusBadge: 'On Schedule',
-      hasAllergyRisk: false,
-      isOverCalorie: false,
-    ),
-  ];
 }
 
 class PatientsDirectoryScreen extends StatefulWidget {
@@ -171,16 +134,20 @@ class PatientsDirectoryScreen extends StatefulWidget {
   final String doctorRole;
   final String inviteCode;
   final VoidCallback? onTapPatient;
+  final ValueChanged<String>? onTapPatientId;
   final VoidCallback? onTapInvite;
+  final VoidCallback? onTapAlerts;
 
   PatientsDirectoryScreen({
     super.key,
     PatientsRepository? repository,
-    this.doctorName = 'Dr. David Vance',
+    this.doctorName = 'Doctor',
     this.doctorRole = 'CLINICAL DIETITIAN',
-    this.inviteCode = 'DOC-8849',
+    this.inviteCode = 'PENDING',
     this.onTapPatient,
+    this.onTapPatientId,
     this.onTapInvite,
+    this.onTapAlerts,
   }) : repository = repository ?? PatientsRepository();
 
   @override
@@ -370,7 +337,7 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
         Stack(
           children: [
             IconButton(
-              onPressed: () {},
+              onPressed: widget.onTapAlerts,
               icon: const Icon(Icons.notifications_none, color: _textPrimary),
             ),
             Positioned(
@@ -389,7 +356,16 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
         ),
         const SizedBox(width: 4),
         InkWell(
-          onTap: widget.onTapInvite,
+          onTap: widget.onTapInvite ??
+              () {
+                Clipboard.setData(ClipboardData(text: widget.inviteCode));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Clinic code ${widget.inviteCode} copied'),
+                    duration: const Duration(seconds: 2),
+                  ),
+                );
+              },
           borderRadius: BorderRadius.circular(20),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -612,7 +588,13 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
         ),
       ),
       child: InkWell(
-        onTap: widget.onTapPatient,
+        onTap: () {
+          if (widget.onTapPatientId != null && p.patientUuid != null) {
+            widget.onTapPatientId!(p.patientUuid!);
+          } else {
+            widget.onTapPatient?.call();
+          }
+        },
         borderRadius: BorderRadius.circular(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../config/supabase_config.dart';
 import '../../models.dart';
 import '../../services/local_auth_service.dart';
 import '../../theme.dart';
 import '../user_screens/allergies_page.dart';
 import 'login.dart';
-import '../doctor_screens/register_page.dart';
 
 class SignUp extends StatefulWidget {
   const SignUp({super.key});
@@ -18,10 +18,6 @@ class _SignUpState extends State<SignUp> {
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
-
-  // حقول إضافية في حالة اختيار حساب Doctor (الترخيص وملفه في RegisterPage)
-  final _specialtyCtrl = TextEditingController();
-  final _orgCtrl = TextEditingController();
 
   String _selectedRole = 'user'; // 'user' | 'doctor'
   bool isPasswordHidden = true;
@@ -36,8 +32,6 @@ class _SignUpState extends State<SignUp> {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passCtrl.dispose();
-    _specialtyCtrl.dispose();
-    _orgCtrl.dispose();
     super.dispose();
   }
 
@@ -109,44 +103,37 @@ class _SignUpState extends State<SignUp> {
       return;
     }
 
-    if (_selectedRole == 'doctor') {
-      if (_specialtyCtrl.text.trim().isEmpty || _orgCtrl.text.trim().isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Please enter specialty and clinic/hospital.'),
-          ),
-        );
-        return;
-      }
-    }
-
     setState(() => _isLoading = true);
     try {
-      final exists = await LocalAuthService.instance
-          .isEmailTaken(email)
-          .timeout(const Duration(seconds: 3));
-
-      if (!mounted) return;
-
-      if (exists) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This email is already registered.')),
-        );
-        return;
-      }
-
       if (_selectedRole == 'doctor') {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => RegisterPage(
-              initialName: name,
-              email: email,
-              password: pass,
-              initialSpecialty: _specialtyCtrl.text.trim(),
-              initialClinic: _orgCtrl.text.trim(),
+        final result = await LocalAuthService.instance.registerDoctor(
+          fullName: name,
+          email: email,
+          password: pass,
+        );
+        if (!mounted) return;
+        if (result.needsEmailConfirmation || result.user == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                result.message ??
+                    'Please confirm your email address, then log in.',
+              ),
             ),
-          ),
+          );
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const LoginScreen()),
+          );
+          return;
+        }
+        final destination = LocalAuthService.instance.resolveRoleDestination(
+          result.user!,
+        );
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => destination),
+          (_) => false,
         );
         return;
       }
@@ -163,7 +150,10 @@ class _SignUpState extends State<SignUp> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: C.red),
+        SnackBar(
+          content: Text(SupabaseConfig.formatError(e)),
+          backgroundColor: C.red,
+        ),
       );
     } finally {
       if (mounted) {
@@ -397,22 +387,6 @@ class _SignUpState extends State<SignUp> {
                         keyboardType: TextInputType.emailAddress,
                         prefixIcon: Icons.mail_outline,
                       ),
-                      if (_selectedRole == 'doctor') ...[
-                        const SizedBox(height: 14),
-                        _buildInputField(
-                          controller: _specialtyCtrl,
-                          label: "Specialty",
-                          hint: "Clinical Nutrition & Dietetics",
-                          prefixIcon: Icons.medical_services_outlined,
-                        ),
-                        const SizedBox(height: 14),
-                        _buildInputField(
-                          controller: _orgCtrl,
-                          label: "Clinic / Hospital",
-                          hint: "Metropolitan Clinical Center",
-                          prefixIcon: Icons.local_hospital_outlined,
-                        ),
-                      ],
                       const SizedBox(height: 14),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,

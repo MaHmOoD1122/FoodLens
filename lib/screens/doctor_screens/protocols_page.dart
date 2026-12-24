@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../config/supabase_config.dart';
 import '../../state.dart';
 import '../../theme.dart';
 
@@ -194,9 +195,16 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
                       child: const Text('Cancel'),
                     ),
                     TextButton(
-                      onPressed: () {
-                        app.deleteProtocol(p.id);
+                      onPressed: () async {
                         Navigator.pop(c);
+                        try {
+                          await app.deleteProtocol(p.id);
+                          if (!mounted) return;
+                          snack(context, 'Protocol deleted');
+                        } catch (e) {
+                          if (!mounted) return;
+                          snack(context, SupabaseConfig.formatError(e));
+                        }
                       },
                       child: Text('Delete', style: ts(14, color: C.red)),
                     ),
@@ -233,10 +241,16 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
                 style: ts(11, color: C.sub),
               ),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () {
-                app.assign(p.id, pt.id);
+              onTap: () async {
                 Navigator.pop(c);
-                snack(c, 'Assigned to ${pt.name}');
+                try {
+                  await app.assign(p.id, pt.id);
+                  if (!mounted) return;
+                  snack(context, 'Assigned to ${pt.name}');
+                } catch (e) {
+                  if (!mounted) return;
+                  snack(context, SupabaseConfig.formatError(e));
+                }
               },
             ),
         ],
@@ -286,7 +300,7 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  value: cat,
+                  initialValue: cat,
                   decoration: fieldDeco('Category'),
                   items: [
                     for (final x in ['Weight Loss', 'Hypertrophy', 'Diabetes'])
@@ -336,29 +350,36 @@ class _ProtocolsPageState extends State<ProtocolsPage> {
                 const SizedBox(height: 12),
                 ElevatedButton(
                   style: greenBtn(),
-                  onPressed: () {
+                  onPressed: () async {
                     final a = int.tryParse(cb.text) ?? 0,
                         b = int.tryParse(pr.text) ?? 0,
                         d = int.tryParse(ft.text) ?? 0;
-                    if (name.text.trim().isEmpty)
+                    if (name.text.trim().isEmpty) {
                       return set(() => err = 'Name is required');
-                    if (a + b + d != 100)
+                    }
+                    if (a + b + d != 100) {
                       return set(() => err = 'Macros must sum to 100%');
-                    app.addProtocol(
-                      Protocol(
-                        id: DateTime.now().millisecondsSinceEpoch,
-                        name: name.text.trim(),
-                        kcal: int.tryParse(kcal.text) ?? 2000,
-                        carb: a,
-                        prot: b,
-                        fat: d,
-                        cat: cat,
-                        badge: 'Custom',
-                        desc: desc.text.isEmpty ? 'Custom protocol' : desc.text,
-                      ),
-                    );
-                    Navigator.pop(ctx);
-                    snack(c, 'Protocol created');
+                    }
+                    try {
+                      await app.addProtocol(
+                        Protocol(
+                          id: 0,
+                          name: name.text.trim(),
+                          kcal: int.tryParse(kcal.text) ?? 2000,
+                          carb: a,
+                          prot: b,
+                          fat: d,
+                          cat: cat,
+                          badge: 'Custom',
+                          desc: desc.text.isEmpty ? 'Custom protocol' : desc.text,
+                        ),
+                      );
+                      if (!ctx.mounted) return;
+                      Navigator.pop(ctx);
+                      if (mounted) snack(context, 'Protocol created');
+                    } catch (e) {
+                      set(() => err = SupabaseConfig.formatError(e));
+                    }
                   },
                   child: const Text('Create'),
                 ),

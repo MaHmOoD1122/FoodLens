@@ -8,11 +8,13 @@ class AnalysisScreen extends StatelessWidget {
     this.imageAsset = 'assets/images/grilled_salmon_salad.png',
     this.dishName = 'Grilled Salmon Salad',
     this.matchPercent = 92,
-    this.calories = 420,
-    this.portionGrams = 320,
-    this.proteinG = 35,
-    this.carbsG = 12,
-    this.fatsG = 38,
+    this.calories,
+    this.portionGrams,
+    this.proteinG,
+    this.carbsG,
+    this.fatsG,
+    this.isEstimate = false,
+    this.mayContainAllergens = const [],
     this.insight =
         'This meal is high in protein and healthy fats. '
         'Great for muscle recovery and heart health.',
@@ -25,11 +27,13 @@ class AnalysisScreen extends StatelessWidget {
   final String imageAsset;
   final String dishName;
   final int matchPercent;
-  final int calories;
-  final int portionGrams;
-  final int proteinG;
-  final int carbsG;
-  final int fatsG;
+  final int? calories;
+  final int? portionGrams;
+  final int? proteinG;
+  final int? carbsG;
+  final int? fatsG;
+  final bool isEstimate;
+  final List<String> mayContainAllergens;
   final String insight;
   final VoidCallback? onBack;
   final VoidCallback? onRetake;
@@ -38,10 +42,11 @@ class AnalysisScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final total = (proteinG + carbsG + fatsG).toDouble();
-    final pPct = total == 0 ? 0.0 : proteinG / total;
-    final cPct = total == 0 ? 0.0 : carbsG / total;
-    final fPct = total == 0 ? 0.0 : fatsG / total;
+    final hasMacros = proteinG != null && carbsG != null && fatsG != null;
+    final total = hasMacros ? (proteinG! + carbsG! + fatsG!).toDouble() : 0.0;
+    final pPct = !hasMacros || total == 0 ? null : proteinG! / total;
+    final cPct = !hasMacros || total == 0 ? null : carbsG! / total;
+    final fPct = !hasMacros || total == 0 ? null : fatsG! / total;
 
     // ارتفاع ديناميكي للصورة يناسب أي شاشة
     final screenH = MediaQuery.sizeOf(context).height;
@@ -188,15 +193,19 @@ class AnalysisScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    _Header(name: dishName, match: matchPercent),
+                    _Header(
+                      name: dishName,
+                      match: matchPercent,
+                      isEstimate: isEstimate,
+                    ),
                     const SizedBox(height: 18),
                     Row(
                       children: [
                         Expanded(
                           child: _StatTile(
-                            label: 'Calories',
-                            value: '$calories',
-                            unit: 'kcal',
+                            label: isEstimate ? 'Calories (est.)' : 'Calories',
+                            value: calories != null ? '$calories' : 'Not available',
+                            unit: calories != null ? 'kcal' : '',
                             icon: Icons.local_fire_department_rounded,
                             bg: C.blueTint,
                             iconBg: const Color(0xFFCFE2FA),
@@ -206,9 +215,11 @@ class AnalysisScreen extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: _StatTile(
-                            label: 'Portion',
-                            value: '$portionGrams',
-                            unit: 'grams',
+                            label: isEstimate ? 'Portion (est.)' : 'Portion',
+                            value: portionGrams != null
+                                ? '$portionGrams'
+                                : 'Not available',
+                            unit: portionGrams != null ? 'grams' : '',
                             icon: Icons.hourglass_bottom_rounded,
                             bg: C.orangeTint,
                             iconBg: const Color(0xFFFFDCC6),
@@ -219,12 +230,67 @@ class AnalysisScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     _MacroCard(
+                      subtitle: isEstimate
+                          ? 'Estimated macros'
+                          : (hasMacros ? 'Calculated macros' : 'Not available'),
                       rows: [
-                        _MacroRow('Protein (${proteinG}g)', pPct, C.orangeBar),
-                        _MacroRow('Carbs (${carbsG}g)', cPct, C.orangeLightBar),
-                        _MacroRow('Fats (${fatsG}g)', fPct, C.blueBar),
+                        _MacroRow(
+                          proteinG != null
+                              ? 'Protein (${proteinG}g)'
+                              : 'Protein',
+                          pPct,
+                          C.orangeBar,
+                          missing: proteinG == null,
+                        ),
+                        _MacroRow(
+                          carbsG != null ? 'Carbs (${carbsG}g)' : 'Carbs',
+                          cPct,
+                          C.orangeLightBar,
+                          missing: carbsG == null,
+                        ),
+                        _MacroRow(
+                          fatsG != null ? 'Fats (${fatsG}g)' : 'Fats',
+                          fPct,
+                          C.blueBar,
+                          missing: fatsG == null,
+                        ),
                       ],
                     ),
+                    if (mayContainAllergens.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: C.orangeTint,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: C.orange.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 18,
+                              color: C.orangeDark,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'May contain: ${mayContainAllergens.join(', ')}',
+                                style: ts(
+                                  12,
+                                  w: FontWeight.w700,
+                                  color: C.orangeDark,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 14),
                     _InsightBox(text: insight),
                   ],
@@ -268,9 +334,14 @@ class _CircleBtn extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.name, required this.match});
+  const _Header({
+    required this.name,
+    required this.match,
+    this.isEstimate = false,
+  });
   final String name;
   final int match;
+  final bool isEstimate;
 
   @override
   Widget build(BuildContext context) {
@@ -288,15 +359,17 @@ class _Header extends StatelessWidget {
                   Container(
                     width: 8,
                     height: 8,
-                    decoration: const BoxDecoration(
-                      color: C.green,
+                    decoration: BoxDecoration(
+                      color: isEstimate ? C.orange : C.green,
                       shape: BoxShape.circle,
                     ),
                   ),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      'Analysis complete • High confidence',
+                      isEstimate
+                          ? 'Estimated nutrition values • Verify serving size'
+                          : 'Analysis complete',
                       style: ts(12, color: C.subDark),
                     ),
                   ),
@@ -374,9 +447,16 @@ class _StatTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(value, style: ts(26, w: FontWeight.w800)),
-              const SizedBox(width: 4),
-              Text(unit, style: ts(12, color: C.subDark)),
+              Flexible(
+                child: Text(
+                  value,
+                  style: ts(unit.isEmpty ? 16 : 26, w: FontWeight.w800),
+                ),
+              ),
+              if (unit.isNotEmpty) ...[
+                const SizedBox(width: 4),
+                Text(unit, style: ts(12, color: C.subDark)),
+              ],
             ],
           ),
         ],
@@ -386,15 +466,25 @@ class _StatTile extends StatelessWidget {
 }
 
 class _MacroRow {
-  const _MacroRow(this.label, this.fraction, this.color);
+  const _MacroRow(
+    this.label,
+    this.fraction,
+    this.color, {
+    this.missing = false,
+  });
   final String label;
-  final double fraction;
+  final double? fraction;
   final Color color;
+  final bool missing;
 }
 
 class _MacroCard extends StatelessWidget {
-  const _MacroCard({required this.rows});
+  const _MacroCard({
+    required this.rows,
+    this.subtitle = 'Calculated macros',
+  });
   final List<_MacroRow> rows;
+  final String subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -410,7 +500,7 @@ class _MacroCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('Macronutrients', style: ts(14, w: FontWeight.w800)),
-              Text('Calculated macros', style: ts(11, color: C.subDark)),
+              Text(subtitle, style: ts(11, color: C.subDark)),
             ],
           ),
           for (final r in rows) ...[
@@ -433,8 +523,14 @@ class _MacroCard extends StatelessWidget {
                   ],
                 ),
                 Text(
-                  '${(r.fraction * 100).round()}%',
-                  style: ts(12, w: FontWeight.w600),
+                  r.missing || r.fraction == null
+                      ? 'Not available'
+                      : '${(r.fraction! * 100).round()}%',
+                  style: ts(
+                    12,
+                    w: FontWeight.w600,
+                    color: r.missing ? C.subDark : C.text,
+                  ),
                 ),
               ],
             ),
@@ -442,7 +538,7 @@ class _MacroCard extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(3),
               child: LinearProgressIndicator(
-                value: r.fraction,
+                value: r.missing || r.fraction == null ? 0.0 : r.fraction!,
                 minHeight: 6,
                 backgroundColor: C.track,
                 valueColor: AlwaysStoppedAnimation(r.color),
