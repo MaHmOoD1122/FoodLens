@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -16,10 +17,24 @@ class LocalAuthService extends ChangeNotifier {
   AppUser? currentUser;
   List<Map<String, dynamic>>? _usersCache;
 
+  Future<void> _save() async {
+    if (_usersCache == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('users_db', jsonEncode({'users': _usersCache}));
+  }
+
+  @override
+  void notifyListeners() {
+    _save();
+    super.notifyListeners();
+  }
+
   Future<List<Map<String, dynamic>>> _loadUsers() async {
     if (_usersCache != null) return _usersCache!;
     try {
-      final raw = await rootBundle.loadString('assets/data/mock_db.json');
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('users_db') ??
+          await rootBundle.loadString('assets/data/mock_db.json');
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       _usersCache = (decoded['users'] as List? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
