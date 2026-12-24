@@ -17,6 +17,7 @@ class FoodItem {
   final int? fatsG;
   final List<String> ingredients;
   final List<String> allergens;
+  final bool isEstimate;
   final String insight;
   final String imagePath;
   final IconData icon;
@@ -34,6 +35,7 @@ class FoodItem {
     this.fatsG,
     this.ingredients = const [],
     this.allergens = const [],
+    this.isEstimate = false,
     this.insight = '',
     this.imagePath = '',
   });
@@ -88,6 +90,7 @@ class _FoodSearchSheetState extends State<FoodSearchSheet> {
             fatsG: m.fatsG?.round(),
             ingredients: m.ingredients,
             allergens: m.allergens,
+            isEstimate: m.isEstimate,
             insight: m.insight ?? '',
             imagePath: m.imagePath ?? '',
           ),

@@ -8,8 +8,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../config/supabase_config.dart';
 import '../../repositories/doctor_repository.dart';
-import '../../services/ai_scan_service.dart';
 import '../../services/allergen_scan_service.dart';
+import '../../services/foodlens_ai_service.dart';
 import '../../services/local_auth_service.dart';
 import '../../state.dart';
 import '../../theme.dart';
@@ -34,6 +34,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   bool _isEvaluating = false;
 
   final AllergenScanService _scanService = AllergenScanService();
+  final FoodLensAiService _aiService = FoodLensAiService();
 
   late final AnimationController _scan = AnimationController(
     vsync: this,
@@ -186,10 +187,11 @@ class _ScannerScreenState extends State<ScannerScreen>
                 : meal.ingredients,
             mealName: meal.mealName,
             mealType: meal.mealType,
-            calories: meal.calories ?? 0,
-            protein: meal.proteinG ?? 0,
-            carbs: meal.carbsG ?? 0,
-            fat: meal.fatsG ?? 0,
+            calories: meal.calories,
+            protein: meal.proteinG,
+            carbs: meal.carbsG,
+            fat: meal.fatsG,
+            isEstimate: meal.isEstimate,
             accuracy: meal.accuracy ?? 0,
             profileNote: result.profileNote,
             onRescan: () {
@@ -224,11 +226,13 @@ class _ScannerScreenState extends State<ScannerScreen>
             imageAsset: effectiveImage,
             dishName: meal.dishName,
             matchPercent: (meal.matchPercent ?? 0).round(),
-            calories: meal.calories ?? 0,
-            portionGrams: meal.portionGrams ?? 0,
-            proteinG: meal.proteinG ?? 0,
-            carbsG: meal.carbsG ?? 0,
-            fatsG: meal.fatsG ?? 0,
+            calories: meal.calories,
+            portionGrams: meal.portionGrams,
+            proteinG: meal.proteinG,
+            carbsG: meal.carbsG,
+            fatsG: meal.fatsG,
+            isEstimate: meal.isEstimate,
+            mayContainAllergens: meal.mayContainAllergens,
             insight: meal.insight,
             onRetake: () {
               Navigator.of(context).pop();
@@ -263,19 +267,233 @@ class _ScannerScreenState extends State<ScannerScreen>
     setState(() => _isEvaluating = true);
 
     try {
-      final result = await _scanService.evaluateScan(imagePath: path);
-      if (!mounted) return;
-      await _presentResult(
-        result,
-        overrideImage: _picked != null ? _picked!.path : result.meal.imageAsset,
+      final userId = LocalAuthService.instance.currentUser?.id;
+      final analysis = await _aiService.analyzeMeal(
+        imagePath: path,
+        userId: userId,
       );
-    } on AiModelUnavailableException catch (e) {
+      if (!mounted) return;
+
+      // Never auto-save the first prediction: require explicit user confirmation.
+      final confirmed = await _showPredictionConfirmationSheet(analysis);
+      if (confirmed == null || !mounted) return;
+
+      final pred = confirmed.prediction;
+      final meal = confirmed.meal;
+      final mayContainText = confirmed.mayContainAllergens.isNotEmpty
+          ? ' May contain: ${confirmed.mayContainAllergens.join(', ')}.'
+          : ' Allergen info not verified in database — check ingredients carefully.';
+
+      final insight = meal != null
+          ? '${(meal.insight ?? '').trim()}$mayContainText'.trim()
+          : (confirmed.databaseMessage ??
+              'This dish ("${pred.name}") is not in our database yet. No nutrition values were estimated.') +
+              mayContainText;
+
+      final result = ScanEvaluationResult(
+        meal: ScannedMealData(
+          id: meal != null ? 'meal_${meal.mealId}' : 'ai_${pred.label}',
+          mealId: meal?.mealId,
+          dishName: meal?.dishName.isNotEmpty == true ? meal!.dishName : pred.name,
+          mealName: meal?.mealName.isNotEmpty == true ? meal!.mealName : pred.name,
+          mealType: meal?.mealType ?? 'Meal',
+          imageAsset: path,
+          matchPercent: pred.confidence * 100,
+          accuracy: (pred.confidence * 100).round(),
+          portionGrams: meal?.portionGrams?.round(),
+          calories: meal?.calories?.round(),
+          proteinG: meal?.proteinG?.round(),
+          carbsG: meal?.carbsG?.round(),
+          fatsG: meal?.fatsG?.round(),
+          isEstimate: meal?.isEstimate ?? false,
+          mayContainAllergens: confirmed.mayContainAllergens,
+          ingredients: meal?.ingredients ?? const [],
+          insight: insight,
+        ),
+        matchedAllergens: confirmed.matchedUserAllergens,
+        criticalIngredients: confirmed.matchedUserAllergens,
+        profileNote: analysis.profileNote,
+      );
+
+      await _presentResult(result, overrideImage: path);
+    } on AiServiceException catch (e) {
       if (mounted) _snack(e.message);
     } catch (e) {
       if (mounted) _snack(SupabaseConfig.formatError(e));
     } finally {
       if (mounted) setState(() => _isEvaluating = false);
     }
+  }
+
+  Future<AnalyzedMealCandidate?> _showPredictionConfirmationSheet(
+    AiMealAnalysisResult analysis,
+  ) {
+    return showModalBottomSheet<AnalyzedMealCandidate>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Confirm your dish', style: ts(18, w: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                'Select the correct dish before viewing details or logging.',
+                style: ts(12, color: C.sub),
+              ),
+              if (analysis.lowConfidence) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: C.orangeTint,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        color: C.orange,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Low confidence prediction — please verify carefully or search manually.',
+                          style: ts(11.5, w: FontWeight.w600, color: C.orangeDark),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              for (final candidate in analysis.candidates) ...[
+                InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => Navigator.of(ctx).pop(candidate),
+                  child: Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: C.bg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: candidate.hasUserAllergyWarning
+                            ? C.redAlertBorder
+                            : C.cardBorder,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                candidate.prediction.name.isNotEmpty
+                                    ? candidate.prediction.name
+                                    : candidate.prediction.label,
+                                style: ts(14, w: FontWeight.w800),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: C.greenTint,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                '${(candidate.prediction.confidence * 100).toStringAsFixed(1)}%',
+                                style: ts(
+                                  11,
+                                  w: FontWeight.w700,
+                                  color: C.greenDeep,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        if (candidate.matchedInDatabase &&
+                            candidate.meal?.calories != null) ...[
+                          Text(
+                            '${candidate.meal!.calories!.round()} kcal'
+                            '${candidate.meal!.portionGrams != null ? ' · ${candidate.meal!.portionGrams!.round()} g' : ''}'
+                            '${candidate.meal!.isEstimate ? ' (estimate)' : ''}',
+                            style: ts(11.5, w: FontWeight.w600, color: C.text),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'P ${candidate.meal!.proteinG != null ? '${candidate.meal!.proteinG!.round()}g' : 'N/A'}'
+                            ' · C ${candidate.meal!.carbsG != null ? '${candidate.meal!.carbsG!.round()}g' : 'N/A'}'
+                            ' · F ${candidate.meal!.fatsG != null ? '${candidate.meal!.fatsG!.round()}g' : 'N/A'}'
+                            ' · Label: ${candidate.prediction.label}',
+                            style: ts(11, color: C.sub),
+                          ),
+                        ] else
+                          Text(
+                            'Not available · Label: ${candidate.prediction.label}',
+                            style: ts(11, color: C.orangeDark),
+                          ),
+                        if (candidate.mayContainAllergens.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'May contain: ${candidate.mayContainAllergens.join(', ')}',
+                            style: ts(
+                              11,
+                              w: FontWeight.w600,
+                              color: candidate.hasUserAllergyWarning
+                                  ? C.red
+                                  : C.subDark,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _openSearch();
+                      },
+                      style: FilledButton.styleFrom(backgroundColor: C.brand),
+                      child: const Text('Search instead'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _snack(String msg) {
@@ -317,6 +535,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         proteinG: food.proteinG,
         carbsG: food.carbsG,
         fatsG: food.fatsG,
+        isEstimate: food.isEstimate,
         knownAllergens: food.allergens,
         ingredients: food.ingredients,
         mealType: food.mealId != null ? 'Database Meal' : 'Food Item',

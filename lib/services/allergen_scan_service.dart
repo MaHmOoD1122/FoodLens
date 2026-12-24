@@ -18,6 +18,8 @@ class ScannedMealData {
     this.proteinG,
     this.carbsG,
     this.fatsG,
+    this.isEstimate = false,
+    this.mayContainAllergens = const [],
     required this.ingredients,
     required this.insight,
   });
@@ -35,6 +37,8 @@ class ScannedMealData {
   final int? proteinG;
   final int? carbsG;
   final int? fatsG;
+  final bool isEstimate;
+  final List<String> mayContainAllergens;
   final List<String> ingredients;
   final String insight;
 }
@@ -160,6 +164,7 @@ class AllergenScanService {
     int? proteinG,
     int? carbsG,
     int? fatsG,
+    bool isEstimate = false,
     List<String> knownAllergens = const [],
     List<String> ingredients = const [],
     String mealType = 'Database Item',
@@ -238,12 +243,16 @@ class AllergenScanService {
       proteinG: proteinG,
       carbsG: carbsG,
       fatsG: fatsG,
+      isEstimate: isEstimate,
+      mayContainAllergens: resolvedAllergens.toList(),
       ingredients: resolvedIngredients,
       insight: insight.isNotEmpty
           ? insight
           : (calories == null
-              ? 'Nutritional values for this item are not verified in the database yet.'
-              : 'Nutritional information loaded from the Food Lens database.'),
+              ? 'Nutritional values for this item are not available in the database yet.'
+              : (isEstimate
+                  ? 'Estimated typical serving values loaded from the Food Lens database.'
+                  : 'Nutritional information loaded from the Food Lens database.')),
     );
 
     return ScanEvaluationResult(

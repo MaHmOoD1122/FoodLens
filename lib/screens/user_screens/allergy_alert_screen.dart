@@ -13,10 +13,11 @@ class AllergyAlertScreen extends StatelessWidget {
     this.ingredients = const ['Crushed Peanuts (25g)', 'Peanut Oil'],
     this.mealName = 'Spicy Peanut Noodle Bowl',
     this.mealType = 'Asian Fusion • Main Course',
-    this.calories = 580,
-    this.protein = 22,
-    this.carbs = 64,
-    this.fat = 28,
+    this.calories,
+    this.protein,
+    this.carbs,
+    this.fat,
+    this.isEstimate = false,
     this.accuracy = 96,
     this.profileNote = 'Severe Peanut & Tree Nut Sensitivity',
     this.onClose,
@@ -34,10 +35,11 @@ class AllergyAlertScreen extends StatelessWidget {
   final List<String> ingredients;
   final String mealName;
   final String mealType;
-  final int calories;
-  final int protein;
-  final int carbs;
-  final int fat;
+  final int? calories;
+  final int? protein;
+  final int? carbs;
+  final int? fat;
+  final bool isEstimate;
   final int accuracy;
   final String profileNote;
   final VoidCallback? onClose;
@@ -77,6 +79,7 @@ class AllergyAlertScreen extends StatelessWidget {
                     protein: protein,
                     carbs: carbs,
                     fat: fat,
+                    isEstimate: isEstimate,
                     accuracy: accuracy,
                   ),
                   const SizedBox(height: 14),
@@ -385,7 +388,7 @@ class _AlertCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Allergen Detected!',
+                        'Potential Allergen Alert',
                         style: ts(18, w: FontWeight.w800, color: C.redDark),
                       ),
                       const SizedBox(height: 6),
@@ -413,7 +416,7 @@ class _AlertCard extends StatelessWidget {
                         TextSpan(
                           style: ts(13, color: C.subDark, height: 1.45),
                           children: [
-                            const TextSpan(text: 'Contains '),
+                            const TextSpan(text: 'May contain '),
                             TextSpan(
                               text: allergenNames,
                               style: ts(
@@ -538,15 +541,17 @@ class _SummaryCard extends StatelessWidget {
     required this.protein,
     required this.carbs,
     required this.fat,
+    this.isEstimate = false,
     required this.accuracy,
   });
 
   final String mealName;
   final String mealType;
-  final int calories;
-  final int protein;
-  final int carbs;
-  final int fat;
+  final int? calories;
+  final int? protein;
+  final int? carbs;
+  final int? fat;
+  final bool isEstimate;
   final int accuracy;
 
   @override
@@ -559,11 +564,13 @@ class _SummaryCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'DETECTED MEAL SUMMARY',
+                isEstimate
+                    ? 'ESTIMATED MEAL SUMMARY'
+                    : 'DETECTED MEAL SUMMARY',
                 style: ts(11, w: FontWeight.w800, color: C.brand, ls: 0.6),
               ),
               Text(
-                'Estimated Accuracy: $accuracy%',
+                'Confidence: $accuracy%',
                 style: ts(11, color: C.subDark),
               ),
             ],
@@ -586,10 +593,18 @@ class _SummaryCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    '$calories',
-                    style: ts(30, w: FontWeight.w800, height: 1),
+                    calories != null ? '$calories' : 'Not available',
+                    style: ts(
+                      calories != null ? 30 : 14,
+                      w: FontWeight.w800,
+                      height: 1,
+                    ),
                   ),
-                  Text('kcal', style: ts(11, color: C.subDark)),
+                  if (calories != null)
+                    Text(
+                      isEstimate ? 'kcal (est.)' : 'kcal',
+                      style: ts(11, color: C.subDark),
+                    ),
                 ],
               ),
             ],
@@ -598,17 +613,23 @@ class _SummaryCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _MacroBox(label: 'Protein', value: '${protein}g'),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _MacroBox(label: 'Carbs', value: '${carbs}g'),
+                child: _MacroBox(
+                  label: 'Protein',
+                  value: protein != null ? '${protein}g' : 'N/A',
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _MacroBox(
-                  label: 'Fat (Allergen)',
-                  value: '${fat}g',
+                  label: 'Carbs',
+                  value: carbs != null ? '${carbs}g' : 'N/A',
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _MacroBox(
+                  label: 'Fat',
+                  value: fat != null ? '${fat}g' : 'N/A',
                   danger: true,
                 ),
               ),

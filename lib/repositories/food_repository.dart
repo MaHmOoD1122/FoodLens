@@ -4,6 +4,7 @@ import '../config/supabase_config.dart';
 
 class MealRecord {
   final int mealId;
+  final String? label;
   final String? externalId;
   final String dishName;
   final String mealName;
@@ -17,12 +18,15 @@ class MealRecord {
   final String nutritionStatus;
   final String? nutritionSourceNote;
   final bool ingredientsConfirmed;
+  final bool isEstimate;
+  final List<String> typicalAllergens;
   final String? insight;
   final List<String> ingredients;
   final List<String> allergens;
 
   const MealRecord({
     required this.mealId,
+    this.label,
     this.externalId,
     required this.dishName,
     required this.mealName,
@@ -36,6 +40,8 @@ class MealRecord {
     this.nutritionStatus = 'unverified',
     this.nutritionSourceNote,
     this.ingredientsConfirmed = false,
+    this.isEstimate = false,
+    this.typicalAllergens = const [],
     this.insight,
     this.ingredients = const [],
     this.allergens = const [],
@@ -46,6 +52,17 @@ class MealRecord {
   factory MealRecord.fromJson(Map<String, dynamic> json) {
     final ingredientNames = <String>[];
     final allergenNames = <String>{};
+    final rawTypical = json['typical_allergens'];
+    final typical = <String>[];
+    if (rawTypical is List) {
+      for (final a in rawTypical) {
+        final name = a?.toString().trim() ?? '';
+        if (name.isNotEmpty) {
+          typical.add(name);
+          allergenNames.add(name);
+        }
+      }
+    }
 
     final rawMealIngs = json['meal_ingredients'];
     if (rawMealIngs is List) {
@@ -74,8 +91,10 @@ class MealRecord {
       }
     }
 
+    final status = (json['nutrition_status'] as String?) ?? 'unverified';
     return MealRecord(
       mealId: (json['meal_id'] as num).toInt(),
+      label: json['label'] as String?,
       externalId: json['external_id'] as String?,
       dishName: (json['dish_name'] as String?) ?? '',
       mealName: (json['meal_name'] as String?) ?? '',
@@ -86,9 +105,11 @@ class MealRecord {
       proteinG: (json['protein_g'] as num?)?.toDouble(),
       carbsG: (json['carbs_g'] as num?)?.toDouble(),
       fatsG: (json['fats_g'] as num?)?.toDouble(),
-      nutritionStatus: (json['nutrition_status'] as String?) ?? 'unverified',
+      nutritionStatus: status,
       nutritionSourceNote: json['nutrition_source_note'] as String?,
       ingredientsConfirmed: (json['ingredients_confirmed'] as bool?) ?? false,
+      isEstimate: (json['is_estimate'] as bool?) ?? status == 'estimated',
+      typicalAllergens: typical,
       insight: json['insight'] as String?,
       ingredients: ingredientNames,
       allergens: allergenNames.toList(),
@@ -216,29 +237,93 @@ class FoodRepository {
 
   final SupabaseClient _client;
 
+  /// Looks up a food strictly by the exact AI `label` (e.g. `"cup_cakes"`),
+  /// NEVER by display name. Falls back to `external_id` only if the `label`
+  /// column migration has not been executed on the database yet.
+  Future<MealRecord?> findMealByLabel(String label) async {
+    final cleanLabel = label.trim();
+    if (cleanLabel.isEmpty) return null;
+
+    const fullColumns =
+        'meal_id, label, external_id, dish_name, meal_name, meal_type, image_path, '
+        'portion_grams, calories, protein_g, carbs_g, fats_g, '
+        'typical_allergens, is_estimate, '
+        'nutrition_status, nutrition_source_note, ingredients_confirmed, insight, '
+        'meal_ingredients(quantity_text, ingredients(ingredient_name, '
+        'ingredient_allergens(allergens(allergen_name))))';
+
+    const legacyColumns =
+        'meal_id, external_id, dish_name, meal_name, meal_type, image_path, '
+        'portion_grams, calories, protein_g, carbs_g, fats_g, '
+        'nutrition_status, nutrition_source_note, ingredients_confirmed, insight, '
+        'meal_ingredients(quantity_text, ingredients(ingredient_name, '
+        'ingredient_allergens(allergens(allergen_name))))';
+
+    try {
+      final byLabel = await _client
+          .from('meals')
+          .select(fullColumns)
+          .eq('label', cleanLabel)
+          .maybeSingle();
+      if (byLabel != null) {
+        return MealRecord.fromJson(Map<String, dynamic>.from(byLabel));
+      }
+      return null;
+    } on PostgrestException catch (e) {
+      if (e.code != '42703' && e.code != 'PGRST204') rethrow;
+      final byExternalId = await _client
+          .from('meals')
+          .select(legacyColumns)
+          .eq('external_id', cleanLabel)
+          .maybeSingle();
+      if (byExternalId != null) {
+        return MealRecord.fromJson(Map<String, dynamic>.from(byExternalId));
+      }
+      return null;
+    }
+  }
+
   Future<List<MealRecord>> getMeals({String? query, String? mealType}) async {
-    var request = _client.from('meals').select(
-          'meal_id, external_id, dish_name, meal_name, meal_type, image_path, '
-          'portion_grams, calories, protein_g, carbs_g, fats_g, '
-          'nutrition_status, nutrition_source_note, ingredients_confirmed, insight, '
-          'meal_ingredients(quantity_text, ingredients(ingredient_name, '
-          'ingredient_allergens(allergens(allergen_name))))',
+    const fullColumns =
+        'meal_id, label, external_id, dish_name, meal_name, meal_type, image_path, '
+        'portion_grams, calories, protein_g, carbs_g, fats_g, '
+        'typical_allergens, is_estimate, '
+        'nutrition_status, nutrition_source_note, ingredients_confirmed, insight, '
+        'meal_ingredients(quantity_text, ingredients(ingredient_name, '
+        'ingredient_allergens(allergens(allergen_name))))';
+
+    const legacyColumns =
+        'meal_id, external_id, dish_name, meal_name, meal_type, image_path, '
+        'portion_grams, calories, protein_g, carbs_g, fats_g, '
+        'nutrition_status, nutrition_source_note, ingredients_confirmed, insight, '
+        'meal_ingredients(quantity_text, ingredients(ingredient_name, '
+        'ingredient_allergens(allergens(allergen_name))))';
+
+    Future<List<MealRecord>> runQuery(String columns) async {
+      var request = _client.from('meals').select(columns);
+
+      final trimmed = query?.trim() ?? '';
+      if (trimmed.isNotEmpty) {
+        request = request.or(
+          'meal_name.ilike.%$trimmed%,dish_name.ilike.%$trimmed%',
         );
+      }
+      if (mealType != null && mealType.trim().isNotEmpty) {
+        request = request.ilike('meal_type', '%${mealType.trim()}%');
+      }
 
-    final trimmed = query?.trim() ?? '';
-    if (trimmed.isNotEmpty) {
-      request = request.or(
-        'meal_name.ilike.%$trimmed%,dish_name.ilike.%$trimmed%',
-      );
-    }
-    if (mealType != null && mealType.trim().isNotEmpty) {
-      request = request.ilike('meal_type', '%${mealType.trim()}%');
+      final rows = await request.order('meal_name', ascending: true);
+      return (rows as List)
+          .map((r) => MealRecord.fromJson(Map<String, dynamic>.from(r as Map)))
+          .toList();
     }
 
-    final rows = await request.order('meal_name', ascending: true);
-    return (rows as List)
-        .map((r) => MealRecord.fromJson(Map<String, dynamic>.from(r as Map)))
-        .toList();
+    try {
+      return await runQuery(fullColumns);
+    } on PostgrestException catch (e) {
+      if (e.code != '42703' && e.code != 'PGRST204') rethrow;
+      return await runQuery(legacyColumns);
+    }
   }
 
   Future<List<FoodItemRecord>> getFoodItemsWithNutrients({String? query}) async {

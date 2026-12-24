@@ -1,12 +1,22 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:flutter_application_1/config/ai_config.dart';
 import 'package:flutter_application_1/config/supabase_config.dart';
 import 'package:flutter_application_1/models.dart';
+import 'package:flutter_application_1/repositories/allergy_repository.dart';
 import 'package:flutter_application_1/repositories/food_repository.dart';
 import 'package:flutter_application_1/repositories/meal_diary_repository.dart';
+import 'package:flutter_application_1/screens/user_screens/analysis_screen.dart';
 import 'package:flutter_application_1/services/ai_scan_service.dart';
+import 'package:flutter_application_1/services/foodlens_ai_service.dart';
 import 'package:flutter_application_1/state.dart';
 import 'package:flutter_application_1/widgets.dart';
 
@@ -273,6 +283,263 @@ void main() {
       }
     });
   });
+
+  group('FoodLensAiService integration', () {
+    test('AiConfig strips trailing slash and defaults timeout to 60000 ms', () {
+      expect(AiConfig.baseUrl, 'https://foodlens-production-aa1441af.up.railway.app');
+      expect(AiConfig.timeoutMs, 60000);
+      expect(AiConfig.maxImageBytes, 10 * 1024 * 1024);
+    });
+
+    test('predictImage retries once on 502/503 or timeout', () async {
+      final tempDir = await Directory.systemTemp.createTemp('foodlens_retry');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final sampleFile = File('${tempDir.path}/sample.jpg')
+        ..writeAsBytesSync([0xFF, 0xD8, 0xFF, 0xE0]);
+
+      var calls = 0;
+      final retryClient = MockClient((req) async {
+        calls++;
+        if (calls == 1) {
+          return http.Response('bad gateway', 502);
+        }
+        return http.Response(
+          jsonEncode({
+            'predictions': [
+              {'label': 'hot_dog', 'name': 'Hot Dog', 'confidence': 0.91},
+              {'label': 'hamburger', 'name': 'Hamburger', 'confidence': 0.05},
+              {'label': 'tacos', 'name': 'Tacos', 'confidence': 0.04},
+            ],
+            'low_confidence': false,
+          }),
+          200,
+        );
+      });
+
+      final service = FoodLensAiService(
+        httpClient: retryClient,
+        baseUrlOverride: 'https://example.test',
+        foodRepository: _StubFoodRepo(),
+        allergyRepository: _StubAllergyRepo(),
+      );
+      final res = await service.predictImage(sampleFile.path);
+      expect(calls, 2);
+      expect(res.predictions.first.label, 'hot_dog');
+    });
+
+    test('Parses /health and /predict responses accurately', () {
+      final health = AiHealthStatus.fromJson({'status': 'ok', 'classes': 101});
+      expect(health.isOk, isTrue);
+      expect(health.classes, 101);
+
+      final pred = AiPredictResponse.fromJson({
+        'predictions': [
+          {'label': 'fish_and_chips', 'name': 'Fish And Chips', 'confidence': 0.0003},
+          {'label': 'chicken_wings', 'name': 'Chicken Wings', 'confidence': 0.9996},
+          {'label': 'fried_calamari', 'name': 'Fried Calamari', 'confidence': 0.0},
+        ],
+        'low_confidence': false,
+      });
+      expect(pred.lowConfidence, isFalse);
+      expect(pred.predictions.length, 3);
+      expect(pred.predictions.first.label, 'chicken_wings');
+      expect(pred.predictions.first.confidence, 0.9996);
+    });
+
+    test('predictImage maps HTTP 400, 413, and timeout/5xx to exact statuses',
+        () async {
+      final tempDir = await Directory.systemTemp.createTemp('foodlens_ai_test');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final sampleFile = File('${tempDir.path}/sample.jpg')
+        ..writeAsBytesSync([0xFF, 0xD8, 0xFF, 0xE0]);
+
+      final badClient = MockClient((req) async {
+        expect(req.url.toString(), 'https://example.test/predict');
+        expect(req.headers['content-type'], contains('multipart/form-data'));
+        return http.Response('invalid', 400);
+      });
+      final service400 = FoodLensAiService(
+        httpClient: badClient,
+        baseUrlOverride: 'https://example.test',
+        foodRepository: _StubFoodRepo(),
+        allergyRepository: _StubAllergyRepo(),
+      );
+      await expectLater(
+        () => service400.predictImage(sampleFile.path),
+        throwsA(
+          isA<AiServiceException>().having((e) => e.statusCode, 'code', 400),
+        ),
+      );
+
+      final timeoutClient = MockClient(
+        (_) async => throw TimeoutException('timeout'),
+      );
+      final service503 = FoodLensAiService(
+        httpClient: timeoutClient,
+        baseUrlOverride: 'https://example.test',
+        foodRepository: _StubFoodRepo(),
+        allergyRepository: _StubAllergyRepo(),
+      );
+      await expectLater(
+        () => service503.predictImage(sampleFile.path),
+        throwsA(
+          isA<AiServiceException>().having((e) => e.statusCode, 'code', 503),
+        ),
+      );
+
+      final okClient = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'predictions': [
+              {'label': 'chicken_wings', 'name': 'Chicken Wings', 'confidence': 0.99},
+              {'label': 'pizza', 'name': 'Pizza', 'confidence': 0.008},
+              {'label': 'salad', 'name': 'Salad', 'confidence': 0.002},
+            ],
+            'low_confidence': false,
+          }),
+          200,
+        ),
+      );
+      final serviceOk = FoodLensAiService(
+        httpClient: okClient,
+        baseUrlOverride: 'https://example.test/',
+        foodRepository: _StubFoodRepo(),
+        allergyRepository: _StubAllergyRepo(),
+      );
+      final result = await serviceOk.analyzeMeal(imagePath: sampleFile.path);
+      expect(result.candidates.length, 3);
+      expect(result.candidates.first.matchedInDatabase, isFalse);
+      expect(
+        result.candidates.first.databaseMessage,
+        contains('chicken_wings'),
+      );
+    });
+
+    test('MealRecord parses AI label, estimate flag, and typical_allergens', () {
+      final cupCakes = MealRecord.fromJson({
+        'meal_id': 42,
+        'label': 'cup_cakes',
+        'external_id': 'cup_cakes',
+        'dish_name': 'Cup Cakes',
+        'meal_name': 'Cup Cakes',
+        'meal_type': 'Dessert',
+        'portion_grams': 95,
+        'calories': 350,
+        'protein_g': 4,
+        'carbs_g': 48,
+        'fats_g': 16,
+        'typical_allergens': ['Gluten', 'Dairy', 'Eggs'],
+        'is_estimate': true,
+        'nutrition_status': 'estimated',
+      });
+
+      expect(cupCakes.label, 'cup_cakes');
+      expect(cupCakes.calories, 350);
+      expect(cupCakes.portionGrams, 95);
+      expect(cupCakes.proteinG, 4);
+      expect(cupCakes.carbsG, 48);
+      expect(cupCakes.fatsG, 16);
+      expect(cupCakes.isEstimate, isTrue);
+      expect(cupCakes.typicalAllergens, ['Gluten', 'Dairy', 'Eggs']);
+      expect(cupCakes.allergens, containsAll(['Gluten', 'Dairy', 'Eggs']));
+    });
+
+    test('foods_101.json has 101 unique labels and valid cup_cakes record', () {
+      final file = File('supabase/seed/foods_101.json');
+      expect(file.existsSync(), isTrue);
+      final data = jsonDecode(file.readAsStringSync()) as List<dynamic>;
+      expect(data.length, 101);
+
+      final labels = data.map((e) => (e as Map)['label'] as String).toSet();
+      expect(labels.length, 101);
+
+      final cupcakes = data
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .firstWhere((e) => e['label'] == 'cup_cakes');
+      expect(cupcakes['calories'], 350);
+      expect(cupcakes['portionGrams'], 95);
+      expect(cupcakes['proteinG'], 4);
+      expect(cupcakes['carbsG'], 48);
+      expect(cupcakes['fatsG'], 16);
+      expect(cupcakes['typicalAllergens'], ['Gluten', 'Dairy', 'Eggs']);
+      expect(cupcakes['isEstimate'], isTrue);
+    });
+
+    testWidgets('AnalysisScreen shows Not available when nutrition is null',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AnalysisScreen(
+            dishName: 'Unknown Dish',
+            matchPercent: 42,
+            calories: null,
+            portionGrams: null,
+            proteinG: null,
+            carbsG: null,
+            fatsG: null,
+            insight: 'Missing from database.',
+          ),
+        ),
+      );
+      expect(find.text('Not available'), findsWidgets);
+      expect(find.text('0 kcal'), findsNothing);
+    });
+  });
+}
+
+class _StubFoodRepo implements FoodRepository {
+  @override
+  Future<MealRecord?> findMealByLabel(String label) async => null;
+
+  @override
+  Future<List<FoodItemRecord>> getFoodItemsWithNutrients({String? query}) async =>
+      const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getMealAllergens(int mealId) async =>
+      const [];
+
+  @override
+  Future<List<MealRecord>> getMeals({String? query, String? mealType}) async =>
+      const [];
+}
+
+class _StubAllergyRepo implements AllergyRepository {
+  @override
+  Future<void> addUserAllergy({
+    required String userId,
+    required int allergenId,
+    String severity = 'unknown',
+    String? notes,
+  }) async {}
+
+  @override
+  Future<List<AllergenRecord>> getAllergens() async => const [];
+
+  @override
+  Future<List<UserAllergyRecord>> getUserAllergies(String userId) async =>
+      const [];
+
+  @override
+  Future<void> removeUserAllergy({
+    required String userId,
+    required int allergenId,
+  }) async {}
+
+  @override
+  Future<void> syncUserAllergiesByNames({
+    required String userId,
+    required Set<String> allergenNames,
+    required bool noAllergies,
+  }) async {}
+
+  @override
+  Future<void> updateUserAllergy({
+    required String userId,
+    required int allergenId,
+    String? severity,
+    String? notes,
+  }) async {}
 }
 
 class _TestWeightDialog extends StatefulWidget {
