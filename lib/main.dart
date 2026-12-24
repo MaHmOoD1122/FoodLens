@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'screens/admin_screens/admin_shell.dart';
@@ -18,6 +19,24 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      builder: (context, child) {
+        if (defaultTargetPlatform != TargetPlatform.windows) return child!;
+        const phone = Size(390, 844);
+        return ColoredBox(
+          color: Colors.black,
+          child: Center(
+            child: FittedBox(
+              child: SizedBox.fromSize(
+                size: phone,
+                child: MediaQuery(
+                  data: MediaQuery.of(context).copyWith(size: phone),
+                  child: child!,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
       theme: AppTheme.light,
       title: 'FoodLens AI System',
       home: const SignUp(),
