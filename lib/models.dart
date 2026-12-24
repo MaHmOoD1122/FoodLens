@@ -186,6 +186,7 @@ class AppUser {
   final String role; // 'user' | 'doctor' | 'admin'
   final String? doctorApplicationStatus; // 'pending' | 'approved' | 'rejected' | null
   final String approvalStatus; // 'pending' | 'approved' | 'rejected'
+  final bool needsDoctorVerification;
   final String accountStatus; // 'active' | 'suspended'
   final String? clinicCode;
   final String? org;
@@ -219,6 +220,7 @@ class AppUser {
     required this.role,
     this.doctorApplicationStatus,
     this.approvalStatus = 'approved',
+    this.needsDoctorVerification = false,
     this.accountStatus = 'active',
     this.clinicCode,
     this.org,
@@ -258,6 +260,8 @@ class AppUser {
       approvalStatus: (json['approvalStatus'] as String?) ??
           appStatus ??
           (role == 'doctor' ? 'pending' : 'approved'),
+      needsDoctorVerification:
+          (json['needsDoctorVerification'] as bool?) ?? false,
       accountStatus: (json['accountStatus'] as String?) ?? 'active',
       clinicCode: json['clinicCode'] as String?,
       org: (json['org'] ?? json['organization']) as String?,

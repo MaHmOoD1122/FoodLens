@@ -383,39 +383,129 @@ class AppState extends ChangeNotifier {
   /// No wearable/calorie-burn integration exists in the schema yet.
   int get burnedCaloriesToday => 0;
 
-  double diaryDailyAverage({bool isMonth = false}) {
-    final series = diarySeries(isMonth: isMonth);
-    final nonZero = series.where((v) => v > 0).toList();
-    if (nonZero.isEmpty) return 0;
-    return nonZero.reduce((a, b) => a + b) / nonZero.length;
+  static DateTime _dayOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  static List<UserMeal> filterMealsInRange(
+    List<UserMeal> source,
+    StatsRange range, {
+    DateTime? now,
+  }) {
+    final today = _dayOnly(now ?? DateTime.now());
+    final days = switch (range) {
+      StatsRange.week => 7,
+      StatsRange.month => 30,
+      StatsRange.year => 365,
+    };
+    final start = today.subtract(Duration(days: days - 1));
+    return source.where((m) {
+      final d = _dayOnly(m.consumedAt);
+      return !d.isBefore(start) && !d.isAfter(today);
+    }).toList();
   }
 
-  String diaryDeltaLabel({bool isMonth = false}) {
-    final days = isMonth ? 30 : 7;
-    final avg = diaryDailyAverage(isMonth: isMonth).round();
-    return avg == 0 ? 'No logs yet' : 'Last $days days';
+  static int countLoggedDays(List<UserMeal> meals) {
+    final uniqueDays = <DateTime>{};
+    for (final m in meals) {
+      uniqueDays.add(_dayOnly(m.consumedAt));
+    }
+    return uniqueDays.length;
   }
 
-  List<double> diarySeries({required bool isMonth}) {
+  static ({int avgCalories, int protein, int carbs, int fats, int loggedDays})
+      computeRangeAverages(
+    List<UserMeal> source,
+    StatsRange range, {
+    DateTime? now,
+  }) {
+    final meals = filterMealsInRange(source, range, now: now);
+    final days = countLoggedDays(meals);
+    if (meals.isEmpty || days == 0) {
+      return (avgCalories: 0, protein: 0, carbs: 0, fats: 0, loggedDays: 0);
+    }
+    final kcal = meals.fold<int>(0, (sum, m) => sum + (m.kcal ?? 0));
+    final p = meals.fold<int>(0, (sum, m) => sum + (m.proteinG ?? 0));
+    final c = meals.fold<int>(0, (sum, m) => sum + (m.carbsG ?? 0));
+    final f = meals.fold<int>(0, (sum, m) => sum + (m.fatsG ?? 0));
+    return (
+      avgCalories: (kcal / days).round(),
+      protein: (p / days).round(),
+      carbs: (c / days).round(),
+      fats: (f / days).round(),
+      loggedDays: days,
+    );
+  }
+
+  List<UserMeal> mealsInRange(StatsRange range) =>
+      filterMealsInRange(_allMeals, range);
+
+  int loggedDaysInRange(StatsRange range) =>
+      countLoggedDays(mealsInRange(range));
+
+  double dailyAverageCaloriesForRange(StatsRange range) {
+    final meals = mealsInRange(range);
+    final days = countLoggedDays(meals);
+    if (meals.isEmpty || days == 0) return 0;
+    final total = meals.fold<int>(0, (sum, m) => sum + (m.kcal ?? 0));
+    return total / days;
+  }
+
+  ({int protein, int carbs, int fats}) dailyAverageMacrosForRange(
+    StatsRange range,
+  ) {
+    final res = computeRangeAverages(_allMeals, range);
+    return (protein: res.protein, carbs: res.carbs, fats: res.fats);
+  }
+
+  String deltaLabelForRange(StatsRange range) {
+    final avg = dailyAverageCaloriesForRange(range).round();
+    if (avg == 0) return 'No logs yet';
+    return switch (range) {
+      StatsRange.week => 'Last 7 days',
+      StatsRange.month => 'Last 30 days',
+      StatsRange.year => 'Last 12 months',
+    };
+  }
+
+  List<double> diarySeriesForRange(StatsRange range) {
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    if (isMonth) {
-      // 4 weekly buckets ending today
+    final today = _dayOnly(now);
+
+    if (range == StatsRange.year) {
+      // 12 calendar month buckets ending with current month.
+      return List<double>.generate(12, (i) {
+        final offset = 11 - i;
+        final monthStart = DateTime(today.year, today.month - offset, 1);
+        final nextMonthStart =
+            DateTime(monthStart.year, monthStart.month + 1, 1);
+        double total = 0;
+        final activeDays = <DateTime>{};
+        for (final m in _allMeals) {
+          final d = _dayOnly(m.consumedAt);
+          if (!d.isBefore(monthStart) && d.isBefore(nextMonthStart)) {
+            total += (m.kcal ?? 0);
+            activeDays.add(d);
+          }
+        }
+        return activeDays.isEmpty ? 0 : total / activeDays.length;
+      });
+    }
+
+    if (range == StatsRange.month) {
+      // 4 weekly buckets ending today, averaged over active logged days
+      // (prevents a single 50 kcal log from displaying as 7 kcal/day).
       return List<double>.generate(4, (i) {
         final bucketEnd = today.subtract(Duration(days: (3 - i) * 7));
         final bucketStart = bucketEnd.subtract(const Duration(days: 6));
         double total = 0;
+        final activeDays = <DateTime>{};
         for (final m in _allMeals) {
-          final d = DateTime(
-            m.consumedAt.year,
-            m.consumedAt.month,
-            m.consumedAt.day,
-          );
+          final d = _dayOnly(m.consumedAt);
           if (!d.isBefore(bucketStart) && !d.isAfter(bucketEnd)) {
             total += (m.kcal ?? 0);
+            activeDays.add(d);
           }
         }
-        return total / 7.0;
+        return activeDays.isEmpty ? 0 : total / activeDays.length;
       });
     }
 
@@ -427,6 +517,17 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  double diaryDailyAverage({bool isMonth = false}) =>
+      dailyAverageCaloriesForRange(
+        isMonth ? StatsRange.month : StatsRange.week,
+      );
+
+  String diaryDeltaLabel({bool isMonth = false}) =>
+      deltaLabelForRange(isMonth ? StatsRange.month : StatsRange.week);
+
+  List<double> diarySeries({required bool isMonth}) =>
+      diarySeriesForRange(isMonth ? StatsRange.month : StatsRange.week);
+
   Future<void> loadCurrentUserMeals() async {
     final userId = LocalAuthService.instance.currentUser?.id;
     if (userId == null) return;
@@ -436,10 +537,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final from = DateTime.now().subtract(const Duration(days: 35));
+      final from = DateTime.now().subtract(const Duration(days: 365));
       final rows = await _diaryRepository.getEntriesForUser(
         userId: userId,
         from: from,
+        limit: 1000,
       );
       _allMeals = rows.map(UserMeal.fromDiaryRecord).toList();
     } catch (e) {
@@ -757,5 +859,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 }
+
+enum StatsRange { week, month, year }
 
 final app = AppState();

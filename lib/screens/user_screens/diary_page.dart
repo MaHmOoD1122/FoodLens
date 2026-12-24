@@ -24,123 +24,42 @@ class _DiaryScreenState extends State<DiaryScreen> {
   }
 
   Future<void> _showEntryDialog({UserMeal? existing}) async {
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final kcalCtrl = TextEditingController(
-      text: existing?.kcal?.toString() ?? '',
-    );
-    final gramsCtrl = TextEditingController(
-      text: existing?.grams?.toString() ?? '',
-    );
-    String mealType = existing?.mealType ?? 'Meal';
-    if (!['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Meal'].contains(mealType)) {
-      mealType = 'Meal';
-    }
-
-    final saved = await showDialog<bool>(
+    final result = await showDialog<_DiaryDialogResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialog) => AlertDialog(
-          title: Text(existing == null ? 'Add meal entry' : 'Edit meal entry'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(labelText: 'Meal name'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: mealType,
-                  decoration: const InputDecoration(labelText: 'Type'),
-                  items: const [
-                    DropdownMenuItem(value: 'Breakfast', child: Text('Breakfast')),
-                    DropdownMenuItem(value: 'Lunch', child: Text('Lunch')),
-                    DropdownMenuItem(value: 'Dinner', child: Text('Dinner')),
-                    DropdownMenuItem(value: 'Snack', child: Text('Snack')),
-                    DropdownMenuItem(value: 'Meal', child: Text('Meal')),
-                  ],
-                  onChanged: (v) => setDialog(() => mealType = v ?? 'Meal'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: kcalCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Calories (optional)',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: gramsCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Portion in grams (optional)',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            if (existing?.diaryId != null)
-              TextButton(
-                onPressed: () async {
-                  Navigator.pop(ctx, false);
-                  try {
-                    await app.deleteMealForCurrentUser(existing!.diaryId!);
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Meal entry deleted.')),
-                    );
-                  } catch (e) {
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(SupabaseConfig.formatError(e)),
-                        backgroundColor: C.red,
-                      ),
-                    );
-                  }
-                },
-                child: const Text('Delete', style: TextStyle(color: C.red)),
-              ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _DiaryEntryDialog(existing: existing),
     );
-
-    final title = titleCtrl.text.trim();
-    final kcal = int.tryParse(kcalCtrl.text.trim());
-    final grams = int.tryParse(gramsCtrl.text.trim());
-    titleCtrl.dispose();
-    kcalCtrl.dispose();
-    gramsCtrl.dispose();
-
-    if (saved != true || title.isEmpty || !mounted) return;
+    if (result == null || !mounted) return;
 
     try {
+      if (result.delete && existing?.diaryId != null) {
+        await app.deleteMealForCurrentUser(existing!.diaryId!);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Meal entry deleted.')),
+        );
+        return;
+      }
+
       if (existing?.diaryId != null) {
         await app.updateMealForCurrentUser(
           diaryId: existing!.diaryId!,
-          title: title,
-          mealType: mealType,
-          kcal: kcal,
-          grams: grams,
+          title: result.title,
+          mealType: result.mealType,
+          kcal: result.kcal,
+          grams: result.grams,
+          proteinG: result.proteinG,
+          carbsG: result.carbsG,
+          fatsG: result.fatsG,
         );
       } else {
         await app.logMealForCurrentUser(
-          title: title,
-          mealType: mealType,
-          kcal: kcal,
-          grams: grams,
+          title: result.title,
+          mealType: result.mealType,
+          kcal: result.kcal,
+          grams: result.grams,
+          proteinG: result.proteinG,
+          carbsG: result.carbsG,
+          fatsG: result.fatsG,
         );
       }
     } catch (e) {
@@ -274,7 +193,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
                         color: m.hasAllergyWarning ? C.red : C.green,
                         tint: m.hasAllergyWarning ? C.redTint : C.greenTint,
                         title: m.title,
-                        subtitle: '${m.mealType} · ${m.timeLabel}',
+                        subtitle: _mealSubtitle(m),
                         kcal: m.kcal,
                       ),
                     ),
@@ -298,7 +217,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
                         color: m.hasAllergyWarning ? C.red : C.green,
                         tint: m.hasAllergyWarning ? C.redTint : C.greenTint,
                         title: m.title,
-                        subtitle: '${m.mealType} · ${m.timeLabel}',
+                        subtitle: _mealSubtitle(m),
                         kcal: m.kcal,
                       ),
                     ),
@@ -310,6 +229,206 @@ class _DiaryScreenState extends State<DiaryScreen> {
           ),
         );
       },
+    );
+  }
+
+  String _mealSubtitle(UserMeal m) {
+    final base = '${m.mealType} · ${m.timeLabel}';
+    if (m.proteinG == null && m.carbsG == null && m.fatsG == null) {
+      return base;
+    }
+    return '$base\nP ${m.proteinG ?? 0}g · C ${m.carbsG ?? 0}g · F ${m.fatsG ?? 0}g';
+  }
+}
+
+class _DiaryDialogResult {
+  final bool delete;
+  final String title;
+  final String mealType;
+  final int? kcal;
+  final int? grams;
+  final int? proteinG;
+  final int? carbsG;
+  final int? fatsG;
+
+  const _DiaryDialogResult({
+    this.delete = false,
+    this.title = '',
+    this.mealType = 'Meal',
+    this.kcal,
+    this.grams,
+    this.proteinG,
+    this.carbsG,
+    this.fatsG,
+  });
+}
+
+class _DiaryEntryDialog extends StatefulWidget {
+  final UserMeal? existing;
+
+  const _DiaryEntryDialog({this.existing});
+
+  @override
+  State<_DiaryEntryDialog> createState() => _DiaryEntryDialogState();
+}
+
+class _DiaryEntryDialogState extends State<_DiaryEntryDialog> {
+  static const _types = ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Meal'];
+
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _kcalCtrl;
+  late final TextEditingController _gramsCtrl;
+  late final TextEditingController _proteinCtrl;
+  late final TextEditingController _carbsCtrl;
+  late final TextEditingController _fatsCtrl;
+  late String _mealType;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _titleCtrl = TextEditingController(text: e?.title ?? '');
+    _kcalCtrl = TextEditingController(text: e?.kcal?.toString() ?? '');
+    _gramsCtrl = TextEditingController(text: e?.grams?.toString() ?? '');
+    _proteinCtrl = TextEditingController(text: e?.proteinG?.toString() ?? '');
+    _carbsCtrl = TextEditingController(text: e?.carbsG?.toString() ?? '');
+    _fatsCtrl = TextEditingController(text: e?.fatsG?.toString() ?? '');
+    _mealType = _types.contains(e?.mealType) ? e!.mealType : 'Meal';
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _kcalCtrl.dispose();
+    _gramsCtrl.dispose();
+    _proteinCtrl.dispose();
+    _carbsCtrl.dispose();
+    _fatsCtrl.dispose();
+    super.dispose();
+  }
+
+  int? _parseOptionalInt(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    return int.tryParse(trimmed);
+  }
+
+  void _save() {
+    final title = _titleCtrl.text.trim();
+    if (title.isEmpty) {
+      setState(() => _error = 'Please enter a meal name.');
+      return;
+    }
+    Navigator.of(context).pop(
+      _DiaryDialogResult(
+        title: title,
+        mealType: _mealType,
+        kcal: _parseOptionalInt(_kcalCtrl.text),
+        grams: _parseOptionalInt(_gramsCtrl.text),
+        proteinG: _parseOptionalInt(_proteinCtrl.text),
+        carbsG: _parseOptionalInt(_carbsCtrl.text),
+        fatsG: _parseOptionalInt(_fatsCtrl.text),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEdit = widget.existing != null;
+    return AlertDialog(
+      title: Text(isEdit ? 'Edit meal entry' : 'Add meal entry'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _titleCtrl,
+              decoration: const InputDecoration(labelText: 'Meal name'),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: _mealType,
+              decoration: const InputDecoration(labelText: 'Type'),
+              items: [
+                for (final t in _types)
+                  DropdownMenuItem(value: t, child: Text(t)),
+              ],
+              onChanged: (v) => setState(() => _mealType = v ?? 'Meal'),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _kcalCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Calories'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _gramsCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Portion (g)'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _proteinCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Protein (g)'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _carbsCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Carbs (g)'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _fatsCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Fats (g)'),
+                  ),
+                ),
+              ],
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(_error!, style: ts(12, color: C.red, w: FontWeight.w600)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        if (widget.existing?.diaryId != null)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(
+              const _DiaryDialogResult(delete: true),
+            ),
+            child: const Text('Delete', style: TextStyle(color: C.red)),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

@@ -40,6 +40,7 @@ class _ShellState extends State<Shell> {
                 doctorRole: (doc?.specialty ?? 'CLINICAL DIETITIAN').toUpperCase(),
                 inviteCode: doc?.clinicCode ?? 'PENDING',
                 onTapPatientId: (id) => showTargetsSheet(context, id),
+                onTapAlerts: () => setState(() => tab = 2),
               ),
               const ProtocolsPage(),
               const AlertsPage(),

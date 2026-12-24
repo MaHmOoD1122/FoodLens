@@ -136,6 +136,7 @@ class PatientsDirectoryScreen extends StatefulWidget {
   final VoidCallback? onTapPatient;
   final ValueChanged<String>? onTapPatientId;
   final VoidCallback? onTapInvite;
+  final VoidCallback? onTapAlerts;
 
   PatientsDirectoryScreen({
     super.key,
@@ -146,6 +147,7 @@ class PatientsDirectoryScreen extends StatefulWidget {
     this.onTapPatient,
     this.onTapPatientId,
     this.onTapInvite,
+    this.onTapAlerts,
   }) : repository = repository ?? PatientsRepository();
 
   @override
@@ -335,7 +337,7 @@ class _PatientsDirectoryScreenState extends State<PatientsDirectoryScreen> {
         Stack(
           children: [
             IconButton(
-              onPressed: () {},
+              onPressed: widget.onTapAlerts,
               icon: const Icon(Icons.notifications_none, color: _textPrimary),
             ),
             Positioned(

@@ -19,11 +19,6 @@ class _SignUpState extends State<SignUp> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
 
-  // حقول إضافية في حالة اختيار حساب Doctor
-  final _specialtyCtrl = TextEditingController();
-  final _orgCtrl = TextEditingController();
-  final _licenseCtrl = TextEditingController();
-
   String _selectedRole = 'user'; // 'user' | 'doctor'
   bool isPasswordHidden = true;
   bool _isLoading = false;
@@ -37,9 +32,6 @@ class _SignUpState extends State<SignUp> {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passCtrl.dispose();
-    _specialtyCtrl.dispose();
-    _orgCtrl.dispose();
-    _licenseCtrl.dispose();
     super.dispose();
   }
 
@@ -111,21 +103,6 @@ class _SignUpState extends State<SignUp> {
       return;
     }
 
-    if (_selectedRole == 'doctor') {
-      if (_specialtyCtrl.text.trim().isEmpty ||
-          _orgCtrl.text.trim().isEmpty ||
-          _licenseCtrl.text.trim().isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Please enter specialty, clinic/hospital, and license number.',
-            ),
-          ),
-        );
-        return;
-      }
-    }
-
     setState(() => _isLoading = true);
     try {
       if (_selectedRole == 'doctor') {
@@ -133,9 +110,6 @@ class _SignUpState extends State<SignUp> {
           fullName: name,
           email: email,
           password: pass,
-          specialty: _specialtyCtrl.text,
-          org: _orgCtrl.text,
-          licenseNumber: _licenseCtrl.text,
         );
         if (!mounted) return;
         if (result.needsEmailConfirmation || result.user == null) {
@@ -413,29 +387,6 @@ class _SignUpState extends State<SignUp> {
                         keyboardType: TextInputType.emailAddress,
                         prefixIcon: Icons.mail_outline,
                       ),
-                      if (_selectedRole == 'doctor') ...[
-                        const SizedBox(height: 14),
-                        _buildInputField(
-                          controller: _specialtyCtrl,
-                          label: "Specialty",
-                          hint: "Clinical Nutrition & Dietetics",
-                          prefixIcon: Icons.medical_services_outlined,
-                        ),
-                        const SizedBox(height: 14),
-                        _buildInputField(
-                          controller: _orgCtrl,
-                          label: "Clinic / Hospital",
-                          hint: "Metropolitan Clinical Center",
-                          prefixIcon: Icons.local_hospital_outlined,
-                        ),
-                        const SizedBox(height: 14),
-                        _buildInputField(
-                          controller: _licenseCtrl,
-                          label: "Medical License Number",
-                          hint: "EGY-MED-2026-104",
-                          prefixIcon: Icons.badge_outlined,
-                        ),
-                      ],
                       const SizedBox(height: 14),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,

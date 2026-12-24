@@ -62,6 +62,32 @@ class MealDiaryRepository {
 
   final SupabaseClient _client;
 
+  static const Set<String> allowedMealTypes = {
+    'Breakfast',
+    'Lunch',
+    'Dinner',
+    'Snack',
+    'Meal',
+  };
+
+  /// Normalizes free-form meal types (e.g. 'Database Meal', 'AI Scan',
+  /// 'Food Item') to the canonical values accepted by `meal_diary.meal_type`.
+  static String normalizeMealType(String? raw) {
+    final trimmed = (raw ?? '').trim();
+    if (trimmed.isEmpty) return 'Meal';
+    final lower = trimmed.toLowerCase();
+    for (final allowed in allowedMealTypes) {
+      if (allowed.toLowerCase() == lower) {
+        return allowed;
+      }
+    }
+    if (lower.contains('breakfast')) return 'Breakfast';
+    if (lower.contains('lunch')) return 'Lunch';
+    if (lower.contains('dinner')) return 'Dinner';
+    if (lower.contains('snack')) return 'Snack';
+    return 'Meal';
+  }
+
   Future<List<MealDiaryRecord>> getEntriesForUser({
     required String userId,
     DateTime? from,
@@ -106,22 +132,43 @@ class MealDiaryRepository {
     bool allergyWarning = false,
     String? imagePath,
   }) async {
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) {
+      throw ArgumentError('Meal title cannot be empty.');
+    }
+
+    final authUid = _client.auth.currentUser?.id;
+    final effectiveUserId =
+        (authUid != null && authUid.isNotEmpty) ? authUid : userId.trim();
+    if (effectiveUserId.isEmpty) {
+      throw StateError('You must be signed in to log a meal.');
+    }
+
+    final safeCalories = calories != null && calories > 0 ? calories : null;
+    final safePortion =
+        portionGrams != null && portionGrams > 0 ? portionGrams : null;
+    final safeProtein = proteinG != null && proteinG >= 0 ? proteinG : null;
+    final safeCarbs = carbsG != null && carbsG >= 0 ? carbsG : null;
+    final safeFats = fatsG != null && fatsG >= 0 ? fatsG : null;
+    final cleanImage = imagePath?.trim();
+
     final row = await _client
         .from('meal_diary')
         .insert({
-          'user_id': userId,
+          'user_id': effectiveUserId,
           if (scanId != null) 'scan_id': scanId,
           if (mealId != null) 'meal_id': mealId,
-          'title': title.trim(),
-          'meal_type': mealType.trim().isEmpty ? 'Meal' : mealType.trim(),
+          'title': cleanTitle,
+          'meal_type': normalizeMealType(mealType),
           'consumed_at': (consumedAt ?? DateTime.now()).toUtc().toIso8601String(),
-          if (portionGrams != null) 'portion_grams': portionGrams,
-          if (calories != null) 'calories': calories,
-          if (proteinG != null) 'protein_g': proteinG,
-          if (carbsG != null) 'carbs_g': carbsG,
-          if (fatsG != null) 'fats_g': fatsG,
+          if (safePortion != null) 'portion_grams': safePortion,
+          if (safeCalories != null) 'calories': safeCalories,
+          if (safeProtein != null) 'protein_g': safeProtein,
+          if (safeCarbs != null) 'carbs_g': safeCarbs,
+          if (safeFats != null) 'fats_g': safeFats,
           'allergy_warning': allergyWarning,
-          if (imagePath != null) 'image_path': imagePath,
+          if (cleanImage != null && cleanImage.isNotEmpty)
+            'image_path': cleanImage,
         })
         .select()
         .single();
@@ -144,7 +191,7 @@ class MealDiaryRepository {
   }) async {
     final payload = <String, dynamic>{
       if (title != null) 'title': title.trim(),
-      if (mealType != null) 'meal_type': mealType.trim(),
+      if (mealType != null) 'meal_type': normalizeMealType(mealType),
       if (consumedAt != null) 'consumed_at': consumedAt.toUtc().toIso8601String(),
       if (portionGrams != null) 'portion_grams': portionGrams,
       if (calories != null) 'calories': calories,

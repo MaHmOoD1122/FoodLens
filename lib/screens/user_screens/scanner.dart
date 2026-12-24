@@ -18,7 +18,9 @@ import 'analysis_screen.dart';
 import 'food_search.dart';
 
 class ScannerScreen extends StatefulWidget {
-  const ScannerScreen({super.key});
+  final VoidCallback? onClose;
+
+  const ScannerScreen({super.key, this.onClose});
 
   @override
   State<ScannerScreen> createState() => _ScannerScreenState();
@@ -120,6 +122,13 @@ class _ScannerScreenState extends State<ScannerScreen>
     required bool allergyWarning,
   }) async {
     final meal = result.meal;
+    final kcal = meal.calories ?? 0;
+    if (kcal <= 0) {
+      throw StateError(
+        'Cannot log "${meal.mealName}" because nutritional analysis returned 0 kcal or is unverified.',
+      );
+    }
+
     await app.logMealForCurrentUser(
       title: meal.mealName,
       mealType: meal.mealType,
@@ -187,17 +196,24 @@ class _ScannerScreenState extends State<ScannerScreen>
               Navigator.of(context).pop();
               setState(() => _picked = null);
             },
-            onLogAnyway: () async {
-              try {
-                await _persistMealLog(result, allergyWarning: true);
-                if (!mounted) return;
-                Navigator.of(context).pop();
-                _snack('${meal.mealName} logged with allergy warning');
-              } catch (e) {
-                if (!mounted) return;
-                _snack(SupabaseConfig.formatError(e));
-              }
-            },
+            onLogAnyway: (meal.calories ?? 0) > 0
+                ? () async {
+                    try {
+                      await _persistMealLog(result, allergyWarning: true);
+                      if (!mounted) return;
+                      Navigator.of(context).pop();
+                      _snack('${meal.mealName} logged with allergy warning');
+                    } catch (e) {
+                      if (!mounted) return;
+                      _snack(SupabaseConfig.formatError(e));
+                    }
+                  }
+                : () {
+                    if (!mounted) return;
+                    _snack(
+                      'Cannot log "${meal.mealName}" with 0 kcal or unverified nutrition.',
+                    );
+                  },
           ),
         ),
       );
@@ -218,17 +234,24 @@ class _ScannerScreenState extends State<ScannerScreen>
               Navigator.of(context).pop();
               setState(() => _picked = null);
             },
-            onLog: () async {
-              try {
-                await _persistMealLog(result, allergyWarning: false);
-                if (!mounted) return;
-                Navigator.of(context).pop();
-                _snack('${meal.dishName} logged to diary');
-              } catch (e) {
-                if (!mounted) return;
-                _snack(SupabaseConfig.formatError(e));
-              }
-            },
+            onLog: (meal.calories ?? 0) > 0
+                ? () async {
+                    try {
+                      await _persistMealLog(result, allergyWarning: false);
+                      if (!mounted) return;
+                      Navigator.of(context).pop();
+                      _snack('${meal.dishName} logged to diary');
+                    } catch (e) {
+                      if (!mounted) return;
+                      _snack(SupabaseConfig.formatError(e));
+                    }
+                  }
+                : () {
+                    if (!mounted) return;
+                    _snack(
+                      'Cannot log "${meal.dishName}" with 0 kcal or unverified nutrition.',
+                    );
+                  },
           ),
         ),
       );
@@ -346,11 +369,19 @@ class _ScannerScreenState extends State<ScannerScreen>
     );
   }
 
+  void _handleClose() {
+    if (widget.onClose != null) {
+      widget.onClose!();
+      return;
+    }
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final w = MediaQuery.sizeOf(context).width;
-    final frameW = w * 0.78;
-    final frameH = frameW * 0.85;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -376,16 +407,26 @@ class _ScannerScreenState extends State<ScannerScreen>
               ),
             ),
             SafeArea(
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Row(
-                      children: [
-                        _circleBtn(
-                          LucideIcons.x,
-                          () => Navigator.of(context).maybePop(),
-                        ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Reserve space for top bar, instructions/error banner, and bottom controls
+                  // so smaller screens never hit a bottom RenderFlex overflow.
+                  final reservedH = (_error != null && _picked == null ? 290.0 : 240.0) +
+                      (_picked != null ? 36.0 : 0.0);
+                  final maxFrameH = (constraints.maxHeight - reservedH).clamp(140.0, w * 0.68);
+                  final frameW = (w * 0.76).clamp(180.0, 340.0);
+                  final frameH = (frameW * 0.85).clamp(140.0, maxFrameH);
+
+                  return Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Row(
+                          children: [
+                            _circleBtn(
+                              LucideIcons.x,
+                              _handleClose,
+                            ),
                         const Spacer(),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -646,8 +687,10 @@ class _ScannerScreenState extends State<ScannerScreen>
                       ],
                     ),
                   ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 12),
                 ],
+              );
+                },
               ),
             ),
           ],

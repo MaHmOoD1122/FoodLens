@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../services/local_auth_service.dart';
 import '../../state.dart';
 import '../../theme.dart';
+import 'notifications_sheet.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback? onSeeAll;
@@ -87,7 +88,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   fatsGoal: fatsGoal,
                 ),
                 const SizedBox(height: 18),
-                _buildMealsSection(meals),
+                _buildMealsSection(meals, selectedDate),
                 const SizedBox(height: 14),
                 _buildSmartScanCard(),
               ],
@@ -119,15 +120,38 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: C.cardBorder),
+        InkWell(
+          onTap: () => showUserNotificationsSheet(context),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: C.cardBorder),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                const Icon(LucideIcons.bell, size: 19, color: C.text),
+                if (hasUserNotifications())
+                  Positioned(
+                    right: 9,
+                    top: 9,
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: C.orange,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 1.2),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          child: const Icon(LucideIcons.bell, size: 19, color: C.text),
         ),
       ],
     );
@@ -398,14 +422,21 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildMealsSection(List<UserMeal> meals) {
+  Widget _buildMealsSection(List<UserMeal> meals, DateTime selectedDate) {
+    final now = DateTime.now();
+    final isToday = selectedDate.year == now.year &&
+        selectedDate.month == now.month &&
+        selectedDate.day == now.day;
+    final headerTitle = isToday
+        ? "Today's meals"
+        : '${_dayShortName(selectedDate)} ${selectedDate.day} meals';
     return Column(
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              "Today's meals",
+              headerTitle,
               style: ts(17, w: FontWeight.w800, color: C.text),
             ),
             GestureDetector(
@@ -510,6 +541,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   '${meal.mealType} · ${meal.timeLabel}',
                   style: ts(11.5, color: C.sub),
                 ),
+                if (meal.proteinG != null ||
+                    meal.carbsG != null ||
+                    meal.fatsG != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'P ${meal.proteinG ?? 0}g · C ${meal.carbsG ?? 0}g · F ${meal.fatsG ?? 0}g',
+                    style: ts(10.5, w: FontWeight.w600, color: C.sub),
+                  ),
+                ],
               ],
             ),
           ),

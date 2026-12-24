@@ -5,6 +5,7 @@ import '../../services/local_auth_service.dart';
 import '../../state.dart';
 import '../../theme.dart';
 import '../../widgets.dart';
+import 'notifications_sheet.dart';
 
 class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key});
@@ -28,21 +29,25 @@ class _StatsScreenState extends State<StatsScreen> {
         final carbsGoal = user?.carbsTargetG ?? 225;
         final fatsGoal = user?.fatsTargetG ?? 56;
         final allergies = user?.allergies ?? const <String>[];
-        final isMonth = _range >= 1;
-        final series = app.diarySeries(isMonth: isMonth);
-        final avgCal = app.diaryDailyAverage(isMonth: isMonth).round();
+        final range = switch (_range) {
+          1 => StatsRange.month,
+          2 => StatsRange.year,
+          _ => StatsRange.week,
+        };
+        final rangeMeals = app.mealsInRange(range);
+        final series = app.diarySeriesForRange(range);
+        final avgCal = app.dailyAverageCaloriesForRange(range).round();
         final delta = avgCal - targetCal;
-        final loggedDays = series.where((v) => v > 0).length;
-        final divisor = loggedDays == 0 ? 1 : loggedDays;
-        final avgP = (app.allUserMeals.fold<int>(0, (s, m) => s + (m.proteinG ?? 0)) / divisor).round();
-        final avgC = (app.allUserMeals.fold<int>(0, (s, m) => s + (m.carbsG ?? 0)) / divisor).round();
-        final avgF = (app.allUserMeals.fold<int>(0, (s, m) => s + (m.fatsG ?? 0)) / divisor).round();
-        final macroTotal = (avgP + avgC + avgF);
+        final macroAvg = app.dailyAverageMacrosForRange(range);
+        final avgP = macroAvg.protein;
+        final avgC = macroAvg.carbs;
+        final avgF = macroAvg.fats;
+        final macroTotal = avgP + avgC + avgF;
         final pRatio = macroTotal == 0 ? 0 : ((avgP / macroTotal) * 100).round();
         final cRatio = macroTotal == 0 ? 0 : ((avgC / macroTotal) * 100).round();
         final fRatio = macroTotal == 0 ? 0 : (100 - pRatio - cRatio).clamp(0, 100);
         final allergyExposures =
-            app.allUserMeals.where((m) => m.hasAllergyWarning).length;
+            rangeMeals.where((m) => m.hasAllergyWarning).length;
         final weightText = (user?.weightKg ?? 0).toStringAsFixed(1);
 
         return SafeArea(
@@ -64,7 +69,10 @@ class _StatsScreenState extends State<StatsScreen> {
                       ],
                     ),
                     const Spacer(),
-                    const NotifBell(),
+                    NotifBell(
+                      hasDot: hasUserNotifications(),
+                      onTap: () => showUserNotificationsSheet(context),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -102,7 +110,7 @@ class _StatsScreenState extends State<StatsScreen> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            'Logged meals: ${app.allUserMeals.length}',
+                            'Logged meals: ${rangeMeals.length}',
                             style: ts(11, w: FontWeight.w700, color: C.green),
                           ),
                         ],
@@ -131,7 +139,7 @@ class _StatsScreenState extends State<StatsScreen> {
                         children: [
                           Text('Daily average', style: ts(11, color: C.sub)),
                           Pill(
-                            app.diaryDeltaLabel(isMonth: isMonth),
+                            app.deltaLabelForRange(range),
                             bg: C.greenTint,
                             fg: C.green,
                           ),

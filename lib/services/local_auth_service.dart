@@ -12,6 +12,7 @@ import '../repositories/doctor_repository.dart';
 import '../repositories/profile_repository.dart';
 import '../screens/admin_screens/admin_shell.dart';
 import '../screens/doctor_screens/doctor_shell.dart';
+import '../screens/doctor_screens/register_page.dart';
 import '../screens/user_screens/main_tabs.dart';
 
 class AuthRegistrationResult {
@@ -112,34 +113,6 @@ class LocalAuthService extends ChangeNotifier {
             )
             .eq('user_id', authUser.id)
             .maybeSingle();
-
-        // If a doctor signed up with email confirmation enabled, their profile row
-        // couldn't be inserted until first authenticated session. Submit it safely now.
-        final meta = authUser.userMetadata;
-        if (doctorRow == null &&
-            role == 'user' &&
-            meta?['doctor_application_pending'] == true) {
-          final specialty = (meta?['specialty'] as String?)?.trim() ?? '';
-          final org = (meta?['organization'] as String?)?.trim() ?? '';
-          final license =
-              (meta?['license_number'] as String?)?.trim().toUpperCase() ?? '';
-          if (specialty.isNotEmpty && license.isNotEmpty) {
-            doctorRow = await _supabase
-                .from('doctor_profiles')
-                .insert({
-                  'user_id': authUser.id,
-                  'organization': org,
-                  'specialty': specialty,
-                  'license_number': license,
-                  'approval_status': 'pending',
-                })
-                .select(
-                  'organization, specialty, license_number, clinic_code, '
-                  'professional_title, approval_status',
-                )
-                .single();
-          }
-        }
       } on PostgrestException catch (e) {
         if (kDebugMode) {
           debugPrint('doctor_profiles load skipped: ${e.message}');
@@ -178,6 +151,11 @@ class LocalAuthService extends ChangeNotifier {
       }
 
       final appStatus = doctorRow?['approval_status'] as String?;
+      final meta = authUser.userMetadata;
+      final isDoctorOnboarding = meta?['doctor_onboarding'] == true ||
+          meta?['doctor_application_pending'] == true;
+      final needsDoctorVerification =
+          role == 'user' && doctorRow == null && isDoctorOnboarding;
 
       return AppUser.fromJson({
         'id': authUser.id,
@@ -191,6 +169,7 @@ class LocalAuthService extends ChangeNotifier {
         'doctorApplicationStatus': appStatus,
         'approvalStatus':
             appStatus ?? (role == 'doctor' ? 'pending' : 'approved'),
+        'needsDoctorVerification': needsDoctorVerification,
         'clinicCode': doctorRow?['clinic_code'],
         'org': doctorRow?['organization'],
         'specialty': doctorRow?['specialty'],
@@ -298,18 +277,15 @@ class LocalAuthService extends ChangeNotifier {
     }
   }
 
-  /// Registers a clinician application. Never sends role from the client;
-  /// admins promote `users.role` via `admin_approve_doctor`.
+  /// Registers a clinician account. Never sends role from the client;
+  /// after sign up, the clinician completes verification in [RegisterPage],
+  /// and admins promote `users.role` via `admin_approve_doctor`.
   Future<AuthRegistrationResult> registerDoctor({
     required String fullName,
     required String email,
     required String password,
-    required String specialty,
-    required String org,
-    required String licenseNumber,
   }) async {
     final normalizedEmail = email.trim().toLowerCase();
-    final normalizedLicense = licenseNumber.trim().toUpperCase();
     final normalizedName = fullName.trim();
 
     final res = await _supabase.auth.signUp(
@@ -317,10 +293,7 @@ class LocalAuthService extends ChangeNotifier {
       password: password,
       data: {
         'full_name': normalizedName,
-        'doctor_application_pending': true,
-        'specialty': specialty.trim(),
-        'organization': org.trim(),
-        'license_number': normalizedLicense,
+        'doctor_onboarding': true,
       },
     );
 
@@ -337,22 +310,54 @@ class LocalAuthService extends ChangeNotifier {
       return const AuthRegistrationResult(
         needsEmailConfirmation: true,
         message:
-            'Account created. Please confirm your email, then log in — your clinician application will be submitted automatically for admin review.',
+            'Account created. Please confirm your email, then log in to complete doctor verification.',
       );
     }
-
-    await _supabase.from('doctor_profiles').upsert({
-      'user_id': authUser.id,
-      'organization': org.trim(),
-      'specialty': specialty.trim(),
-      'license_number': normalizedLicense,
-      'approval_status': 'pending',
-    }, onConflict: 'user_id');
 
     final created = await _loadUserProfile(authUser);
     currentUser = created;
     notifyListeners();
     return AuthRegistrationResult(user: created);
+  }
+
+  /// Submits clinician verification credentials from [RegisterPage] and enters
+  /// the pending admin review state.
+  Future<AppUser> submitDoctorVerification({
+    required String fullName,
+    required String specialty,
+    required String organization,
+    required String licenseNumber,
+  }) async {
+    final authUser = _supabase.auth.currentUser;
+    if (authUser == null) {
+      throw const AuthException(
+        'Please sign in before submitting a doctor application.',
+      );
+    }
+
+    final trimmedName = fullName.trim();
+    if (trimmedName.isNotEmpty) {
+      await _supabase
+          .from('users')
+          .update({'full_name': trimmedName})
+          .eq('user_id', authUser.id);
+    }
+
+    await _supabase.from('doctor_profiles').upsert({
+      'user_id': authUser.id,
+      'organization': organization.trim(),
+      'specialty': specialty.trim(),
+      'license_number': licenseNumber.trim().toUpperCase(),
+      'approval_status': 'pending',
+    }, onConflict: 'user_id');
+
+    final updated = await _loadUserProfile(authUser);
+    if (updated == null) {
+      throw Exception('Could not reload doctor profile after submission.');
+    }
+    currentUser = updated;
+    notifyListeners();
+    return updated;
   }
 
   /// Signs in via Supabase Auth and loads the full user profile.
@@ -469,6 +474,9 @@ class LocalAuthService extends ChangeNotifier {
   Widget resolveRoleDestination(AppUser user) {
     if (user.isAdmin) {
       return const AdminShell();
+    }
+    if (user.needsDoctorVerification) {
+      return const RegisterPage();
     }
     if (user.isPendingDoctor || user.isRejectedDoctor) {
       return _DoctorApplicationStatusScreen(

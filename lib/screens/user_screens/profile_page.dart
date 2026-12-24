@@ -217,91 +217,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _editTargets() async {
     final user = LocalAuthService.instance.currentUser;
     if (user == null) return;
-    final nameCtrl = TextEditingController(text: user.fullName);
-    final weightCtrl =
-        TextEditingController(text: user.weightKg.toStringAsFixed(1));
-    final heightCtrl =
-        TextEditingController(text: user.heightCm.round().toString());
-    final ageCtrl = TextEditingController(text: user.age.toString());
-    final calCtrl = TextEditingController(text: user.targetCalories.toString());
 
-    final save = await showDialog<bool>(
+    final result = await showDialog<_ProfileEditResult>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Profile & Targets'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Full Name'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: ageCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Age'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: heightCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Height (cm)'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: weightCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Weight (kg)'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: calCtrl,
-                keyboardType: TextInputType.number,
-                decoration:
-                    const InputDecoration(labelText: 'Daily Calorie Target'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (_) => _EditProfileTargetsDialog(user: user),
     );
 
-    final newName = nameCtrl.text.trim();
-    final newAge = int.tryParse(ageCtrl.text.trim());
-    final newHeight = double.tryParse(heightCtrl.text.trim());
-    final newWeight = double.tryParse(weightCtrl.text.trim());
-    final newCal = int.tryParse(calCtrl.text.trim());
-    nameCtrl.dispose();
-    ageCtrl.dispose();
-    heightCtrl.dispose();
-    weightCtrl.dispose();
-    calCtrl.dispose();
-
-    if (save != true || !mounted) return;
+    if (result == null || !mounted) return;
     try {
       final profileRepo = repo.ProfileRepository();
-      if (newName.isNotEmpty && newName != user.fullName) {
-        await profileRepo.updateFullName(userId: user.id, fullName: newName);
+      if (result.fullName.isNotEmpty && result.fullName != user.fullName) {
+        await profileRepo.updateFullName(
+          userId: user.id,
+          fullName: result.fullName,
+        );
       }
       await profileRepo.upsertProfile(
         userId: user.id,
-        age: newAge ?? user.age,
-        heightCm: newHeight ?? user.heightCm,
-        weightKg: newWeight ?? user.weightKg,
-        targetCalories: newCal ?? user.targetCalories,
+        age: result.age,
+        heightCm: result.heightCm,
+        weightKg: result.weightKg,
+        targetCalories: result.targetCalories,
       );
+      if (!mounted) return;
       await _load();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -333,6 +271,139 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (updated == true && mounted) {
       await _load();
     }
+  }
+
+  Future<void> _showDietaryFocusSheet() async {
+    final user = LocalAuthService.instance.currentUser;
+    if (user == null) return;
+    final selected = await showModalBottomSheet<GoalOption>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Dietary Focus', style: ts(18, w: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                'Choose your primary nutrition goal',
+                style: ts(12, color: C.sub),
+              ),
+              const SizedBox(height: 14),
+              for (final goal in goals)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  title: Text(
+                    goal.title,
+                    style: ts(13.5, w: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    goal.subtitle,
+                    style: ts(11.5, color: C.sub),
+                  ),
+                  trailing: user.goalTitle == goal.title
+                      ? const Icon(LucideIcons.circleCheck, color: C.green)
+                      : null,
+                  onTap: () => Navigator.of(ctx).pop(goal),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selected == null || selected.title == user.goalTitle || !mounted) return;
+    try {
+      await repo.ProfileRepository().upsertProfile(
+        userId: user.id,
+        goalTitle: selected.title,
+      );
+      if (!mounted) return;
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Dietary focus updated to ${selected.title}.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(SupabaseConfig.formatError(e)),
+          backgroundColor: C.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> _showPrivacySheet() async {
+    final user = LocalAuthService.instance.currentUser;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(LucideIcons.shieldCheck, color: C.green, size: 22),
+                  const SizedBox(width: 8),
+                  Text('Privacy & Data Protection',
+                      style: ts(18, w: FontWeight.w800)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '• Your meal diary, allergies, and body metrics are protected by Supabase Auth and PostgreSQL Row Level Security (RLS) scoped to your account.',
+                style: ts(12.5, color: C.text, height: 1.45),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '• Clinician access is granted only when you explicitly connect to a verified doctor using their clinic code.',
+                style: ts(12.5, color: C.text, height: 1.45),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '• Formal HIPAA compliance certification and data export/deletion requests are handled by the backend administrator.',
+                style: ts(12, color: C.sub, height: 1.45),
+              ),
+              if (user != null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: C.bg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: C.cardBorder),
+                  ),
+                  child: Text(
+                    'Signed in as: ${user.email}',
+                    style: ts(12, w: FontWeight.w600, color: C.text),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -735,19 +806,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     style: ts(14, w: FontWeight.w800),
                   ),
                   const SizedBox(height: 8),
-                  _row(
-                    LucideIcons.utensils,
-                    'Dietary Focus',
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(data.dietaryFocus, style: ts(11, color: C.sub)),
-                        const Icon(
-                          LucideIcons.chevronRight,
-                          size: 18,
-                          color: C.sub,
-                        ),
-                      ],
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: _showDietaryFocusSheet,
+                    child: _row(
+                      LucideIcons.utensils,
+                      'Dietary Focus',
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(data.dietaryFocus, style: ts(11, color: C.sub)),
+                          const Icon(
+                            LucideIcons.chevronRight,
+                            size: 18,
+                            color: C.sub,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   _row(
@@ -765,6 +840,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         } catch (e) {
                           if (!mounted) return;
                           setState(() => _reminders = prev);
+                          if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(SupabaseConfig.formatError(e)),
@@ -775,13 +851,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       },
                     ),
                   ),
-                  _row(
-                    LucideIcons.shield,
-                    'Privacy & HIPAA Data',
-                    trailing: const Icon(
-                      LucideIcons.chevronRight,
-                      size: 18,
-                      color: C.sub,
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: _showPrivacySheet,
+                    child: _row(
+                      LucideIcons.shield,
+                      'Privacy & HIPAA Data',
+                      trailing: const Icon(
+                        LucideIcons.chevronRight,
+                        size: 18,
+                        color: C.sub,
+                      ),
                     ),
                   ),
                   GestureDetector(
@@ -870,4 +950,164 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ],
     ),
   );
+}
+
+class _ProfileEditResult {
+  final String fullName;
+  final int age;
+  final double heightCm;
+  final double weightKg;
+  final int targetCalories;
+
+  const _ProfileEditResult({
+    required this.fullName,
+    required this.age,
+    required this.heightCm,
+    required this.weightKg,
+    required this.targetCalories,
+  });
+}
+
+class _EditProfileTargetsDialog extends StatefulWidget {
+  final AppUser user;
+
+  const _EditProfileTargetsDialog({required this.user});
+
+  @override
+  State<_EditProfileTargetsDialog> createState() =>
+      _EditProfileTargetsDialogState();
+}
+
+class _EditProfileTargetsDialogState extends State<_EditProfileTargetsDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _ageCtrl;
+  late final TextEditingController _heightCtrl;
+  late final TextEditingController _weightCtrl;
+  late final TextEditingController _calCtrl;
+  String? _validationError;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.user.fullName);
+    _ageCtrl = TextEditingController(text: widget.user.age.toString());
+    _heightCtrl =
+        TextEditingController(text: widget.user.heightCm.round().toString());
+    _weightCtrl = TextEditingController(
+      text: widget.user.weightKg.toStringAsFixed(1),
+    );
+    _calCtrl =
+        TextEditingController(text: widget.user.targetCalories.toString());
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _ageCtrl.dispose();
+    _heightCtrl.dispose();
+    _weightCtrl.dispose();
+    _calCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _nameCtrl.text.trim();
+    final age = int.tryParse(_ageCtrl.text.trim());
+    final height = double.tryParse(_heightCtrl.text.trim());
+    final weight = double.tryParse(_weightCtrl.text.trim());
+    final cal = int.tryParse(_calCtrl.text.trim());
+
+    if (name.isEmpty) {
+      setState(() => _validationError = 'Please enter your full name.');
+      return;
+    }
+    if (age == null || age < 1 || age > 120) {
+      setState(() => _validationError = 'Enter a valid age (1–120).');
+      return;
+    }
+    if (height == null || height < 50 || height > 260) {
+      setState(() => _validationError = 'Enter a valid height in cm.');
+      return;
+    }
+    if (weight == null || weight < 20 || weight > 350) {
+      setState(() => _validationError = 'Enter a valid weight in kg.');
+      return;
+    }
+    if (cal == null || cal < 500 || cal > 10000) {
+      setState(() => _validationError = 'Enter a valid daily calorie target.');
+      return;
+    }
+
+    Navigator.of(context).pop(
+      _ProfileEditResult(
+        fullName: name,
+        age: age,
+        heightCm: height,
+        weightKg: weight,
+        targetCalories: cal,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Profile & Targets'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(labelText: 'Full Name'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _ageCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Age'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _heightCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Height (cm)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _weightCtrl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Weight (kg)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _calCtrl,
+              keyboardType: TextInputType.number,
+              decoration:
+                  const InputDecoration(labelText: 'Daily Calorie Target'),
+            ),
+            if (_validationError != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _validationError!,
+                style: ts(12, color: C.red, w: FontWeight.w600),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
 }
